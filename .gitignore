@@ -1,0 +1,35 @@
+# Secrets : jamais sur GitHub
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Données générées et état local (se recréent en relançant le pipeline)
+data/
+checkpoints/
+*.parquet
+spark-warehouse/
+metastore_db/
+derby.log
+
+# dbt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+
+# Great Expectations (rapports régénérables)
+quality/gx/uncommitted/
+
+# Éditeurs et système
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Outils d'assistance locaux
+.claude/
+CLAUDE.md
