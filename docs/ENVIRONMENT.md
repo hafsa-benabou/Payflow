@@ -93,6 +93,7 @@ Ce document sera mis à jour à chaque module qui introduit un nouvel outil ou m
 | AWS CLI | Non installé | Module cloud, le cas échéant |
 | Distribution Ubuntu (WSL) | Non installée | Si un besoin Linux natif apparaît |
 | conda / uv / poetry | Non installés | Non retenus pour l'instant : `venv` + `pip` suffisent |
+| `make` | Non installé | Non nécessaire : remplacé sous Windows par `pf.ps1` (mêmes cibles : `up`, `down`, `ps`, `logs`, `check`, `restart`, `clean`). Le `Makefile` est conservé pour Linux, macOS et la CI (étape 1). |
 
 ---
 

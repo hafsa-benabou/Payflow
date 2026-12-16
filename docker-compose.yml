@@ -1,0 +1,312 @@
+# =============================================================================
+# PayFlow — Étape 1 : fondations Docker
+# -----------------------------------------------------------------------------
+# Plateforme locale reproductible en une commande (.\pf.ps1 up) :
+#   - kafka            : broker de messages, mode KRaft (sans ZooKeeper)
+#   - schema-registry  : registre des schémas Avro des messages Kafka
+#   - minio            : stockage objet compatible S3 (data lake Bronze/Silver/Gold)
+#   - minio-init       : conteneur ponctuel qui crée les buckets puis s'arrête
+#   - postgres         : base analytique (couche Gold, dbt, dashboard)
+#
+# Les valeurs sensibles (mots de passe, identifiant du cluster) viennent du
+# fichier .env, lu automatiquement par Docker Compose. La syntaxe
+# ${VAR:?message} fait échouer le démarrage avec un message clair si la
+# variable manque, au lieu de lancer un service mal configuré.
+#
+# Images : versions épinglées, jamais "latest", pour que la plateforme
+# démarre à l'identique aujourd'hui et dans six mois.
+# =============================================================================
+
+# Nom du projet Compose : préfixe des conteneurs, volumes et réseau.
+name: payflow
+
+# -----------------------------------------------------------------------------
+# Bloc réutilisable (extension YAML "x-" + ancre "&") : rotation des journaux.
+# Sans limite, les logs json-file de Docker grossissent sans fin dans le disque
+# virtuel WSL (qui ne se réduit pas tout seul). Ici : 3 fichiers de 10 Mo max
+# par conteneur. Chaque service l'insère avec "logging: *default-logging".
+# -----------------------------------------------------------------------------
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+
+  # ===========================================================================
+  # KAFKA — broker + contrôleur en mode KRaft, nœud unique
+  # ===========================================================================
+  kafka:
+    # Confluent Platform 7.9 = Apache Kafka 3.9 ; 7.9.11 = dernier correctif de la 7.9.
+    # Même version que schema-registry : les deux composants sont testés ensemble.
+    image: confluentinc/cp-kafka:7.9.11
+    container_name: payflow-kafka
+    hostname: kafka                           # nom DNS utilisé par les autres conteneurs
+    restart: unless-stopped
+    networks: [payflow-net]
+    ports:
+      # Seul le listener "hôte" est publié vers Windows. Liaison sur 127.0.0.1 :
+      # le port n'est pas exposé au reste du réseau local (Wi-Fi, etc.).
+      - "127.0.0.1:9092:9092"
+    environment:
+      # --- Mode KRaft : ce nœud joue les deux rôles -------------------------
+      # broker     = stocke les messages et répond aux clients ;
+      # controller = gère les métadonnées du cluster (leaders, topics), rôle
+      #              tenu autrefois par ZooKeeper.
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_NODE_ID: 1
+      # Membres du quorum de contrôleurs, au format id@hôte:port. Un seul ici.
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # Identifiant unique du cluster, utilisé pour formater le stockage au
+      # premier démarrage (inscrit dans meta.properties du volume kafka_data).
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?KAFKA_CLUSTER_ID manquant dans .env (voir .env.example)}
+
+      # --- Listeners ---------------------------------------------------------
+      # KAFKA_LISTENERS = où Kafka écoute (0.0.0.0 = toutes les interfaces du
+      # conteneur). KAFKA_ADVERTISED_LISTENERS = adresse que Kafka RENVOIE aux
+      # clients pour qu'ils se reconnectent : elle doit être joignable depuis
+      # l'endroit où tourne le client. D'où deux listeners :
+      #   PLAINTEXT      kafka:29092     -> clients dans le réseau Docker
+      #                                     (Schema Registry, Spark, Airflow...)
+      #   PLAINTEXT_HOST localhost:9092  -> clients sur Windows (générateur Python)
+      #   CONTROLLER     kafka:9093      -> trafic interne du quorum KRaft,
+      #                                     jamais donné aux clients
+      # Le CONTROLLER écoute sur "kafka" et non sur 0.0.0.0 : depuis Kafka 3.9
+      # (KIP-853), son adresse est déduite de KAFKA_LISTENERS et doit être
+      # routable. Avec 0.0.0.0, le formatage KRaft échoue au démarrage
+      # ("advertised.listeners cannot use the nonroutable meta-address 0.0.0.0").
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      # Protocole de sécurité de chaque listener (pas de TLS en local).
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      # --- Réplication : 1 seul broker, donc facteurs à 1 ---------------------
+      # Les valeurs par défaut (3) sont faites pour un cluster de production ;
+      # avec un seul broker, les topics internes ne pourraient pas être créés
+      # et les consommateurs (groupes) ou transactions resteraient bloqués.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1          # topic __consumer_offsets
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1  # topic __transaction_state
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1             # réplicas synchronisés minimum
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      # Pas d'attente de 3 s avant le premier rééquilibrage d'un groupe de
+      # consommateurs : utile en dev pour des tests plus rapides.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      # Les topics sont créés explicitement (étape 2) : une faute de frappe dans
+      # un nom de topic produit une erreur au lieu d'un topic fantôme.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+      # Emplacement des données, monté sur le volume nommé kafka_data.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+      # --- Mémoire JVM -------------------------------------------------------
+      # Tas de 256 Mo au départ, 512 Mo maximum. Le reste de la limite du
+      # conteneur (1 Go) couvre la mémoire hors tas : métaspace, threads,
+      # buffers réseau, et surtout le cache de pages des segments de log.
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    healthcheck:
+      # Demande au broker la liste des versions d'API qu'il supporte, via le
+      # listener interne. Réussit seulement si le broker accepte réellement
+      # des clients. L'outil est lui-même une JVM : on réduit son tas, sinon
+      # il hériterait de KAFKA_HEAP_OPTS (jusqu'à 512 Mo) et pourrait faire
+      # dépasser la limite de 1 Go du conteneur.
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms32m -Xmx128m' kafka-broker-api-versions --bootstrap-server kafka:29092 > /dev/null 2>&1"]
+      interval: 30s        # rythme normal une fois démarré (une JVM coûte du CPU)
+      timeout: 20s
+      retries: 5
+      start_period: 90s    # pendant le démarrage, les échecs ne comptent pas...
+      start_interval: 5s   # ...et on vérifie toutes les 5 s pour être "healthy" vite
+    # Laisse à Kafka le temps d'un arrêt propre (fermeture des segments).
+    # Sans cela, Docker le tue au bout de 10 s et le prochain démarrage
+    # doit vérifier et reconstruire les index (démarrage plus lent).
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  # ===========================================================================
+  # SCHEMA REGISTRY — stocke et versionne les schémas Avro
+  # ===========================================================================
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.9.11   # même version que kafka
+    container_name: payflow-schema-registry
+    hostname: schema-registry
+    restart: unless-stopped
+    networks: [payflow-net]
+    depends_on:
+      kafka:
+        # Attend que Kafka soit "healthy" (et pas seulement démarré) : Schema
+        # Registry stocke ses schémas dans un topic Kafka, il a besoin d'un
+        # broker opérationnel dès son lancement.
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      # Nom sous lequel l'instance s'annonce (utile en cas de plusieurs instances).
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      # Connexion à Kafka par le listener INTERNE (réseau Docker).
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:29092
+      # Les schémas sont persistés dans ce topic compacté. Schema Registry le
+      # crée lui-même via l'API d'administration : c'est autorisé même avec
+      # la création automatique de topics désactivée.
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC: _schemas
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+      SCHEMA_REGISTRY_HEAP_OPTS: "-Xms128m -Xmx256m"
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    healthcheck:
+      # /subjects renvoie la liste des sujets enregistrés ([] au départ).
+      # -f : échoue si le code HTTP est >= 400.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/subjects"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+      start_interval: 5s
+    logging: *default-logging
+
+  # ===========================================================================
+  # MINIO — stockage objet compatible S3 (data lake)
+  # ---------------------------------------------------------------------------
+  # MinIO Inc. ne publie plus d'images Docker (oct. 2025) et a archivé le
+  # projet open source (2026) : minio/minio n'existe plus sur Docker Hub.
+  # On utilise Silo (pgsty/silo), fork communautaire maintenu (AGPL v3) :
+  # même code, même API S3, mêmes variables MINIO_*, même format sur disque.
+  # Le service garde le nom "minio" : c'est le rôle (S3 local) qui compte.
+  # ===========================================================================
+  minio:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    container_name: payflow-minio
+    hostname: minio
+    restart: unless-stopped
+    networks: [payflow-net]
+    # Lance le serveur sur /data ; la console web écoute sur un port fixe
+    # (sinon elle prend un port aléatoire, impossible à publier).
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:9000:9000"   # API S3 (utilisée par Spark, Python, mc)
+      - "127.0.0.1:9001:9001"   # console web
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER manquant dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD manquant dans .env}
+    volumes:
+      - minio_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    healthcheck:
+      # /minio/health/live : point de santé "vivant" du serveur, sans
+      # authentification. curl est bien présent dans l'image (vérifié).
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 3s
+    logging: *default-logging
+
+  # ===========================================================================
+  # MINIO-INIT — crée les buckets de l'architecture Medallion, puis s'arrête
+  # ===========================================================================
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z   # client "mc" du même fork
+    container_name: payflow-minio-init
+    networks: [payflow-net]
+    depends_on:
+      minio:
+        condition: service_healthy
+    # Conteneur ponctuel : il ne doit jamais redémarrer après sa sortie (exit 0).
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER manquant dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD manquant dans .env}
+    # On remplace l'entrypoint (mc) par un shell pour enchaîner plusieurs
+    # commandes. "$$" échappe le "$" pour Compose : la variable est lue par le
+    # shell DANS le conteneur, et le mot de passe n'apparaît pas dans
+    # "docker compose config".
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set payflow http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        # --ignore-existing : idempotent, relançable sans erreur si le bucket existe.
+        for bucket in bronze silver gold quarantine; do
+          mc mb --ignore-existing "payflow/$$bucket"
+        done
+        mc ls payflow
+        echo "minio-init : buckets prêts."
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    logging: *default-logging
+
+  # ===========================================================================
+  # POSTGRESQL — base analytique (Gold, dbt, dashboard, rapprochement)
+  # ===========================================================================
+  postgres:
+    # Version mineure épinglée (16.16) : "16-alpine" suivrait silencieusement
+    # les nouvelles mineures (16.17, 16.18...).
+    image: postgres:16.16-alpine
+    container_name: payflow-postgres
+    hostname: postgres
+    restart: unless-stopped
+    networks: [payflow-net]
+    ports:
+      # Hôte 5433 -> conteneur 5432 : le 5432 de Windows reste réservé au
+      # PostgreSQL local installé hors Docker (voir docs/ENVIRONMENT.md, D9).
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    environment:
+      # Utilisées UNIQUEMENT à l'initialisation du volume (premier démarrage).
+      # Les changer ensuite n'a aucun effet tant que postgres_data existe.
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER manquant dans .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-payflow}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    healthcheck:
+      # pg_isready vérifie que le serveur accepte les connexions.
+      # "$$" : variables lues dans le conteneur, pas par Compose.
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 3s
+    logging: *default-logging
+
+# -----------------------------------------------------------------------------
+# Réseau dédié : les services se joignent par leur nom (kafka, minio,
+# postgres...) grâce au DNS interne de Docker, isolés des autres projets.
+# "name" fixe le nom réel (sinon Compose le préfixe : payflow_payflow-net).
+# -----------------------------------------------------------------------------
+networks:
+  payflow-net:
+    name: payflow-net
+    driver: bridge
+
+# -----------------------------------------------------------------------------
+# Volumes nommés : les données survivent à "docker compose down".
+# Seul "down -v" (.\pf.ps1 clean, avec confirmation) les supprime.
+# Noms réels : payflow_kafka_data, payflow_minio_data, payflow_postgres_data.
+# -----------------------------------------------------------------------------
+volumes:
+  kafka_data:
+  minio_data:
+  postgres_data:
