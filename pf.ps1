@@ -3,7 +3,8 @@
     PayFlow - pilotage de la plateforme locale Docker (remplace "make" sous Windows).
 
 .DESCRIPTION
-    Mêmes cibles que le Makefile : help, up, down, ps, logs, check, restart, clean.
+    Mêmes cibles que le Makefile : help, up, down, ps, logs, check, restart, clean,
+    topics, register.
     Les commandes s'exécutent toujours depuis la racine du dépôt, quel que soit
     le dossier courant. Code retour : 0 en cas de succès, 1 en cas d'échec.
 
@@ -35,7 +36,10 @@ $WaitTimeoutSeconds = 240
 # Services ponctuels : ils font leur travail puis s'arrêtent (code 0 attendu).
 # "docker compose up --wait" considère tout conteneur arrêté comme un échec,
 # même avec le code 0 : ces services sont donc lancés et vérifiés à part.
-$OneShotServices = @('minio-init')
+$OneShotServices = @('minio-init', 'kafka-init')
+
+# Python of the project virtual environment (step 2: py -3.11 -m venv .venv).
+$VenvPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 
 # Code retour final du script (modifié en cas d'échec ou d'annulation).
 $script:ExitCode = 0
@@ -56,11 +60,13 @@ Usage : .\pf.ps1 <commande> [service]
   help              Affiche cette aide
   up                Démarre tous les services et attend qu'ils soient sains (healthy)
   down              Arrête et supprime les conteneurs (les volumes et données sont conservés)
-  ps                Affiche l'état des conteneurs (y compris minio-init, terminé)
+  ps                Affiche l'état des conteneurs (y compris minio-init et kafka-init, terminés)
   logs [service]    Suit les journaux de tous les services, ou d'un seul (ex. : .\pf.ps1 logs kafka)
-  check             Test de fumée : Kafka, Schema Registry, MinIO, PostgreSQL, mémoire
+  check             Test de fumée : services, Kafka, topics, Schema Registry, MinIO, PostgreSQL, mémoire
   restart           down puis up (prend en compte les modifications du docker-compose.yml)
   clean             Supprime les conteneurs ET les volumes (toutes les données), après confirmation
+  topics            (Re)crée les topics Kafka : transactions, fraud-alerts, transactions-dlq (idempotent)
+  register          Compatibilité BACKWARD + enregistrement du schéma Avro v1 (nécessite .venv)
 
 Équivalent Linux/macOS : make <commande>  (journaux d'un service : make logs SERVICE=kafka)
 "@
@@ -132,7 +138,7 @@ function Start-Platform {
         Wait-OneShot $name
     }
 
-    Write-Success "Plateforme démarrée : services healthy, buckets créés."
+    Write-Success "Plateforme démarrée : services healthy, buckets et topics créés."
     Invoke-Compose @('ps', '--all')
     Write-Host ""
     Write-Host "Étape suivante : .\pf.ps1 check" -ForegroundColor DarkGray
@@ -165,6 +171,31 @@ function Invoke-Check {
     $checkScript = Join-Path $PSScriptRoot 'scripts\check.ps1'
     & $checkScript
     if ($LASTEXITCODE -ne 0) { $script:ExitCode = 1 }
+}
+
+# Re-runs the one-shot topic creation. "run --rm" starts a fresh, throw-away
+# container (the one created by "up" stays as it is); --if-not-exists in the
+# script makes a second run harmless.
+function Update-Topics {
+    Write-Step "Création des topics Kafka (idempotente)..."
+    Invoke-Compose @('run', '--rm', 'kafka-init')
+    Write-Success "Topics prêts : transactions, fraud-alerts, transactions-dlq."
+}
+
+function Assert-Venv {
+    if (-not (Test-Path -LiteralPath $VenvPython)) {
+        throw "Environnement Python introuvable (.venv). Crée-le : py -3.11 -m venv .venv ; .\.venv\Scripts\python -m pip install -r requirements-dev.txt"
+    }
+}
+
+# Sets BACKWARD compatibility on the subject, then registers schema v1.
+# Idempotent: registering the same schema again returns the same ID.
+function Register-Schema {
+    Assert-Venv
+    Write-Step "Compatibilité BACKWARD + enregistrement du schéma v1 (sujet transactions-value)..."
+    & $VenvPython -m generator.register_schema --set-compatibility --schema 'schemas/transaction_v1.avsc'
+    if ($LASTEXITCODE -ne 0) { throw "Échec de l'enregistrement du schéma (code retour $LASTEXITCODE)." }
+    Write-Success "Schéma v1 enregistré."
 }
 
 function Remove-Platform {
@@ -202,6 +233,8 @@ try {
         'check'   { Assert-Docker; Invoke-Check }
         'restart' { Assert-Docker; Stop-Platform; Start-Platform }
         'clean'   { Assert-Docker; Remove-Platform }
+        'topics'  { Assert-Docker; Update-Topics }
+        'register' { Assert-Docker; Register-Schema }
         default {
             Write-Failure "Commande inconnue : '$Command'."
             Write-Host ""

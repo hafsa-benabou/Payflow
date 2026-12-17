@@ -3,6 +3,7 @@
 # -----------------------------------------------------------------------------
 # Plateforme locale reproductible en une commande (.\pf.ps1 up) :
 #   - kafka            : broker de messages, mode KRaft (sans ZooKeeper)
+#   - kafka-init       : one-shot container that creates the Kafka topics, then exits (step 2)
 #   - schema-registry  : registre des schémas Avro des messages Kafka
 #   - minio            : stockage objet compatible S3 (data lake Bronze/Silver/Gold)
 #   - minio-init       : conteneur ponctuel qui crée les buckets puis s'arrête
@@ -130,6 +131,43 @@ services:
     # Sans cela, Docker le tue au bout de 10 s et le prochain démarrage
     # doit vérifier et reconstruire les index (démarrage plus lent).
     stop_grace_period: 30s
+    logging: *default-logging
+
+  # ===========================================================================
+  # KAFKA-INIT — explicit topic creation (step 2), then exits
+  # ---------------------------------------------------------------------------
+  # Automatic topic creation is disabled on the broker: topics exist only if
+  # this one-shot container creates them. The script is idempotent
+  # (--if-not-exists), so it can be re-run at will: .\pf.ps1 topics
+  # ===========================================================================
+  kafka-init:
+    # Same image as the broker: it ships the kafka-topics CLI, already pulled.
+    image: confluentinc/cp-kafka:7.9.11
+    container_name: payflow-kafka-init
+    networks: [payflow-net]
+    depends_on:
+      kafka:
+        # The CLI needs a broker that really accepts clients, not just a
+        # started container.
+        condition: service_healthy
+    # One-shot: must never be restarted after it exits with code 0.
+    restart: "no"
+    environment:
+      # kafka-topics is a JVM: a small heap is plenty for admin calls and keeps
+      # the container well under its 256m limit (otherwise the JVM would size
+      # its default heap from the host memory).
+      KAFKA_HEAP_OPTS: "-Xmx128m -Xms64m"
+    volumes:
+      # Read-only mount of the script folder. The .sh file must keep LF line
+      # endings (enforced by .gitattributes), or bash fails on the "\r".
+      - ./scripts/kafka:/scripts:ro
+    # The image has no ENTRYPOINT: "command" replaces its default CMD
+    # (/etc/confluent/docker/run, which would start a second broker).
+    command: ["bash", "/scripts/create-topics.sh"]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
     logging: *default-logging
 
   # ===========================================================================

@@ -43,7 +43,7 @@ flowchart LR
 |---|---|---|
 | 0 | Cadrage métier, modèle de données, structure du dépôt | ✅ |
 | 1 | Docker Compose : Kafka (KRaft), Schema Registry, MinIO, PostgreSQL | ✅ |
-| 2 | Générateur de transactions + ingestion Kafka/Avro | ⏳ |
+| 2 | Générateur de transactions + ingestion Kafka/Avro | ✅ |
 | 3 | Spark Structured Streaming → Delta Bronze/Silver/Gold, masquage PAN | ⏳ |
 | 4 | Great Expectations, quarantaine, pytest | ⏳ |
 | 5 | Moteur de fraude en streaming | ⏳ |
@@ -55,8 +55,8 @@ flowchart LR
 
 | Dossier | Rôle |
 |---|---|
-| `config/` | Paramètres du générateur et seuils des règles de fraude (YAML) |
-| `schemas/` | Schémas Avro versionnés des messages Kafka |
+| `config/` | Seuils des règles de fraude (YAML) |
+| `schemas/` | Schémas Avro versionnés des messages Kafka (`examples/` : contre-exemple incompatible) |
 | `generator/` | Générateur de transactions et du fichier de règlement |
 | `streaming/` | Jobs Spark : Bronze, Silver, Gold |
 | `quality/` | Suites Great Expectations |
@@ -66,7 +66,7 @@ flowchart LR
 | `dashboard/` | Application Streamlit |
 | `monitoring/` | Configuration Prometheus et Grafana |
 | `tests/` | Tests pytest |
-| `scripts/` | Scripts utilitaires (benchmark, démo) |
+| `scripts/` | Scripts utilitaires (test de fumée, création des topics Kafka, benchmark) |
 | `docs/` | Documentation, environnement, apprentissage |
 
 ## Démarrage rapide
@@ -78,6 +78,7 @@ flowchart LR
   et environ 3 Go de disque pour les images.
 - **Ports libres** : 9092, 8081, 9000, 9001, 5433.
 - Windows : PowerShell 5.1 (inclus). Linux/macOS : `make` (et `pwsh` pour `make check`).
+- **Python 3.11** pour le générateur (étape 2).
 
 ### Lancer la plateforme
 
@@ -112,10 +113,99 @@ Tous les ports sont publiés sur `127.0.0.1` uniquement : ils ne sont pas expos�
 | Windows | Linux / macOS | Effet |
 |---|---|---|
 | `.\pf.ps1 help` | `make help` | Liste des commandes |
-| `.\pf.ps1 up` | `make up` | Démarre et attend que tout soit healthy, puis crée les buckets |
+| `.\pf.ps1 up` | `make up` | Démarre et attend que tout soit healthy, puis crée les buckets et les topics |
+| `.\pf.ps1 topics` | `make topics` | Crée les topics Kafka manquants (idempotent) |
+| `.\pf.ps1 register` | `make register` | Fixe la compatibilité `BACKWARD` et enregistre le schéma Avro v1 |
 | `.\pf.ps1 down` | `make down` | Arrête les conteneurs (données conservées) |
 | `.\pf.ps1 ps` | `make ps` | État des conteneurs |
 | `.\pf.ps1 logs [service]` | `make logs [SERVICE=kafka]` | Suit les journaux |
 | `.\pf.ps1 check` | `make check` | Test de fumée |
 | `.\pf.ps1 restart` | `make restart` | `down` puis `up` |
 | `.\pf.ps1 clean` | `make clean` | Supprime conteneurs **et volumes** (demande de taper `oui`) |
+
+## Étape 2 — Ingestion
+
+Un générateur Python simule des autorisations de paiement, avec des fraudes et des anomalies
+injectées et **étiquetées**, et les publie en Avro dans le topic `transactions`. Schema Registry
+contrôle chaque version du schéma. Le contrat (champs, clé, topics, fraudes, anomalies) est
+décrit dans [docs/modele_donnees.md](docs/modele_donnees.md), § 2 à 5.
+
+### Installation (une fois)
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+```
+
+> On appelle `.\.venv\Scripts\python` directement : inutile d'activer l'environnement
+> (`Activate.ps1` dépend de la politique d'exécution). Linux/macOS : `.venv/bin/python`.
+> `requirements.txt` contient l'exécution (`confluent-kafka[avro]`, `Faker`, `python-dotenv`),
+> `requirements-dev.txt` ajoute les tests (`pytest`, `fastavro`).
+
+### Préparer Kafka
+
+```powershell
+.\pf.ps1 up         # crée aussi les topics (service ponctuel kafka-init)
+.\pf.ps1 topics     # recrée les topics manquants ; sans effet s'ils existent déjà
+.\pf.ps1 register   # compatibilité BACKWARD sur le subject transactions-value + schéma v1
+```
+
+### Produire et lire
+
+```powershell
+# 10 transactions/s pendant 30 s, puis un bilan : envoyés, livrés, latence p50/p95, étiquettes
+.\.venv\Scripts\python -m generator.producer --rate 10 --duration 30
+
+# Lire les 20 premiers messages du topic
+.\.venv\Scripts\python -m generator.console_consumer --from-beginning --max 20
+
+# Sans Kafka : 5 événements en JSON sur la sortie standard
+.\.venv\Scripts\python -m generator.producer --dry-run --count 5 --seed 42
+```
+
+| Option du producteur | Effet | Défaut |
+|---|---|---|
+| `--rate` | Messages par seconde | 10 |
+| `--duration` / `--count` | Arrêt après N secondes / N messages (le premier atteint) | 60 s / — |
+| `--fraud-rate` / `--anomaly-rate` | Part des événements étiquetés fraude / anomalie | 0,02 / 0,03 |
+| `--poison-rate` | Part de messages illisibles (non Avro), pour tester la DLQ | 0 |
+| `--schema` | `v1` ou `v2` (v2 remplit `device_id`) | `v1` |
+| `--seed` | Graine de la séquence, affichée au démarrage pour rejouer | aléatoire |
+| `--pool-size` | Nombre de clients | max(5000, débit × 300) |
+| `--bootstrap-servers`, `--schema-registry-url`, `--topic` | Connexion | `.env`, sinon `localhost:9092`, `http://localhost:8081`, `transactions` |
+
+Le consommateur accepte `--from-beginning` (nouveau groupe, lecture depuis le début), `--max N`,
+`--idle-timeout S` (arrêt après S secondes sans message), `--reader-schema v1|v2` (lecture avec ce
+schéma, par résolution Avro) et `--group`. Un message illisible est affiché `[POISON]` et compté :
+il n'arrête pas la lecture.
+
+### Faire évoluer le schéma
+
+```powershell
+# Refusé par le registre : device_id obligatoire sans défaut (rien n'est enregistré, code 1)
+.\.venv\Scripts\python -m generator.register_schema --schema schemas/examples/transaction_v2_incompatible.avsc --check-only
+# Accepté : device_id optionnel, défaut null -> version 2
+.\.venv\Scripts\python -m generator.register_schema --schema schemas/transaction_v2.avsc
+.\.venv\Scripts\python -m generator.producer --schema v2 --rate 10 --duration 15
+# Relit les messages v1 et v2 avec le schéma v2 (device_id = None pour les messages v1)
+.\.venv\Scripts\python -m generator.console_consumer --from-beginning --reader-schema v2 --idle-timeout 10
+```
+
+### Tests
+
+```powershell
+.\.venv\Scripts\python -m pytest -q   # sans Kafka : générateur, PAN, étiquettes, schémas
+.\pf.ps1 check                         # plateforme, topics et subject : 26 contrôles
+```
+
+### Résultats mesurés (poste de développement, 1 broker, 30 s par débit)
+
+| Débit visé | Messages envoyés | Débit effectif | Latence de livraison p50 / p95 | Fraudes | Anomalies |
+|---|---|---|---|---|---|
+| 10 tx/s | 300 | 10,0 msg/s | 36,7 / 72,9 ms | 2,67 % | 2,67 % |
+| 100 tx/s | 3 006 | 100,2 msg/s | 29,2 / 43,5 ms | 2,59 % | 2,96 % |
+| 1 000 tx/s | 30 137 | 1 003,5 msg/s | 16,5 / 27,7 ms | 2,27 % | 3,09 % |
+
+Aucun échec de livraison (`acks=all`, producteur idempotent). La latence va de l'envoi à
+l'acquittement du broker. Détails et difficultés rencontrées :
+[docs/APPRENTISSAGE.md](docs/APPRENTISSAGE.md).

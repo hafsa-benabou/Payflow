@@ -160,3 +160,125 @@ jamais donné aux clients.
    mois et en CI, et rend les mises à jour volontaires et traçables (un changement visible dans Git).
    L'étape 1 l'a illustré : `minio/minio` a disparu. Pour une immuabilité totale, on peut aller
    jusqu'au digest (`image@sha256:…`).
+
+---
+
+## Étape 2 — Générateur et ingestion Kafka/Avro
+
+### Ce qui a été fait
+
+| Fichier | Rôle |
+|---|---|
+| `scripts/kafka/create-topics.sh` + service `kafka-init` | Crée les 3 topics de façon idempotente (`--if-not-exists`), puis affiche leur description |
+| `schemas/transaction_v1.avsc`, `transaction_v2.avsc` | Contrat Avro des transactions ; v2 ajoute `device_id` optionnel |
+| `schemas/examples/transaction_v2_incompatible.avsc` | Contre-exemple : `device_id` obligatoire sans défaut, refusé par le registre |
+| `generator/config.py` | Connexion : option CLI, puis variable d'environnement, puis `.env`, puis défaut ; force IPv4 |
+| `generator/reference_data.py` | Listes fermées, 14 villes, devises, taux de change fixes, seuils métier (miroir de `modele_donnees.md`) |
+| `generator/pan.py` | PAN de test (préfixes 4000 et 5100) avec clé de Luhn |
+| `generator/profiles.py` | Clients (carte, ville, profil de dépense) et commerçants, tirés d'une graine fixe |
+| `generator/scenarios.py` | Flux normal, 3 types de fraude, 7 types d'anomalie, étiquettes ; termine les scénarios en cours à l'arrêt |
+| `generator/producer.py` | Cadence, sérialisation Avro, livraison `acks=all`, statistiques, messages poison, mode `--dry-run` |
+| `generator/console_consumer.py` | Lecture, désérialisation avec schéma lecteur au choix, `[POISON]`, bilan par id de schéma |
+| `generator/register_schema.py` | Compatibilité du subject, test puis enregistrement d'un schéma |
+| `tests/test_generator.py`, `tests/test_schemas.py` | 26 tests sans Kafka |
+| `requirements.txt`, `requirements-dev.txt`, `pytest.ini` | Dépendances épinglées sur les versions réellement installées |
+
+Fichiers modifiés : `docker-compose.yml` (service `kafka-init`), `pf.ps1` et `Makefile` (cibles
+`topics` et `register`), `scripts/check.ps1` (état de chaque service, topics, subject : 26
+contrôles), `.env.example` (clés facultatives du générateur), `docs/modele_donnees.md`, `README.md`.
+
+Versions : Python 3.11.9, confluent-kafka 2.16.2, Faker 40.69.0, python-dotenv 1.2.4,
+pytest 9.2.0, fastavro 1.14.0. Images Docker inchangées (Confluent Platform 7.9.11).
+
+Producteur : `acks=all`, `enable.idempotence=true`, `linger.ms=20`, compression `lz4`,
+`broker.address.family=v4`. Clé = `customer_id`, valeur Avro avec `auto.register.schemas=false` :
+seul `register_schema.py` enregistre un schéma, le producteur ne fait que le retrouver.
+
+Décisions de modèle (détail dans [modele_donnees.md](modele_donnees.md)) : clé `customer_id` au
+lieu du jeton du PAN, pas d'enum Avro, montant en chaîne décimale, compatibilité `BACKWARD`,
+trois champs d'étiquette, graine aléatoire par défaut mais « monde » (clients, commerçants) fixe.
+
+### Commandes
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+.\pf.ps1 up ; .\pf.ps1 topics ; .\pf.ps1 check        # topics créés, puis idempotence
+.\pf.ps1 register                                      # BACKWARD + schéma v1
+.\.venv\Scripts\python -m generator.producer --rate 10 --duration 30 --seed 42
+.\.venv\Scripts\python -m generator.console_consumer --from-beginning --max 20
+.\.venv\Scripts\python -m generator.register_schema --schema schemas/examples/transaction_v2_incompatible.avsc --check-only
+.\.venv\Scripts\python -m generator.register_schema --schema schemas/transaction_v2.avsc
+.\.venv\Scripts\python -m generator.producer --schema v2 --rate 10 --duration 15
+.\.venv\Scripts\python -m generator.console_consumer --from-beginning --reader-schema v2 --idle-timeout 10
+.\.venv\Scripts\python -m generator.producer --rate 100 --duration 30
+.\.venv\Scripts\python -m generator.producer --rate 1000 --duration 30
+.\.venv\Scripts\python -m pytest -q
+.\pf.ps1 check
+```
+
+### Résultats mesurés
+
+**Topics.** `transactions` : 3 partitions, RF 1, rétention 7 jours, `cleanup.policy=delete`.
+`fraud-alerts` : 3 partitions, 7 jours. `transactions-dlq` : 1 partition, 14 jours. Un second
+`.\pf.ps1 topics` ne crée rien : mêmes `TopicId`, code de sortie 0.
+
+**Schema Registry.** v1 : id 1, version 1. v2 : id 2, version 2. Le schéma incompatible est
+refusé (`READER_FIELD_MISSING_DEFAULT_VALUE` sur `device_id`) et rien n'est enregistré. Relancer
+`.\pf.ps1 register` ne crée pas de version (même id 1).
+
+**Producteur** (0 échec de livraison dans tous les lancements) :
+
+| Lancement | Messages | Débit effectif | Latence p50 / p95 / max | Fraudes | Anomalies |
+|---|---|---|---|---|---|
+| v1, 10 tx/s, 30 s, graine 42 | 300 | 10,0 msg/s | 36,7 / 72,9 / 158,5 ms | 8 (2,67 %) | 8 (2,67 %) |
+| v2, 10 tx/s, 15 s | 150 | 10,0 msg/s | 34,6 / 73,2 / 210,8 ms | 4 (2,67 %) | 7 (4,67 %) |
+| v1, 100 tx/s, 30 s | 3 006 (dont 6 à l'arrêt) | 100,2 msg/s | 29,2 / 43,5 / 395,6 ms | 78 (2,59 %) | 89 (2,96 %) |
+| v1, 1 000 tx/s, 30 s, 300 000 clients | 30 137 (dont 137 à l'arrêt) | 1 003,5 msg/s | 16,5 / 27,7 / 213,9 ms | 685 (2,27 %) | 932 (3,09 %) |
+
+Répartition des fraudes : 26 / 25 / 27 (`VELOCITY` / `AMOUNT_OUTLIER` / `GEO_IMPOSSIBLE`) à
+100 tx/s, 302 / 189 / 194 à 1 000 tx/s. Les messages « à l'arrêt » terminent les scénarios en
+cours. Avant cette correction, la part de fraude était de 1,40 % aux deux débits (difficulté 4).
+
+**Consommateur avec le schéma lecteur v2.** 450 messages lus : 300 écrits en v1 (schema id 1,
+`device_id = None`) et 150 en v2 (schema id 2, `device_id` rempli), 0 poison.
+
+**Partitions.** 66 593 messages sur le topic `transactions` : 33,0 % / 33,3 % / 33,7 %.
+
+**Tests.** `pytest -q` : 26 tests passés (12 à 17 s). `.\pf.ps1 check` : 26/26 en 41 s.
+
+**Mémoire** (`docker stats`, après les tests de charge) : Kafka 454,7 Mio / 1 Gio, Schema
+Registry 267,9 Mio, MinIO 88,0 Mio, PostgreSQL 18,2 Mio, soit environ 829 Mio pour 5,8 Go.
+
+### Difficultés rencontrées (et ce qu'elles apprennent)
+
+1. **Windows à court de mémoire virtuelle.** PowerShell, puis `pip`, refusaient de démarrer
+   (« fichier de pagination insuffisant »). Ce n'est pas la RAM seule qui compte, mais la
+   *limite de validation* (RAM + fichier d'échange) : WSL, Docker et l'éditeur l'avaient presque
+   épuisée. Leçon : surveiller la mémoire virtuelle disponible, et pas seulement la RAM libre.
+2. **Relais de ports Docker cassé après un redémarrage de Docker Desktop.** Les conteneurs
+   étaient sains et les contrôles internes passaient, et les ports 9092 et 8081 acceptaient
+   les connexions TCP. Pourtant aucune réponse ne revenait (`curl` : « Empty reply », Kafka :
+   « Broker transport failure »). Correction : `.\pf.ps1 restart` (sans supprimer les volumes).
+   Leçon : une connexion TCP acceptée ne prouve pas que le service répond ; un contrôle doit
+   aller jusqu'au protocole applicatif.
+3. **`localhost` résolu en IPv6.** librdkafka essayait d'abord `::1:9092`, alors que les ports ne
+   sont publiés que sur `127.0.0.1` : lignes `FAIL` au démarrage, puis connexion en IPv4.
+   Correction : `broker.address.family=v4` dans le producteur et le consommateur.
+4. **Fraudes sous-représentées sur les lancements courts** (1,40 % au lieu de 2 %). Une rafale
+   `VELOCITY` dure environ 25 s, et une fraude `GEO_IMPOSSIBLE` suit son paiement précurseur de
+   30 s à 5 min. À l'arrêt, ces scénarios étaient coupés. Correction : à l'arrêt, le générateur
+   termine les scénarios en cours (`drain`). Après correction : 2,59 % et 2,27 %. Le léger excès
+   sur 30 s est un effet de bord qui s'efface sur la durée : en simulation, 30 s à 1 000 tx/s
+   donnent 2,28 %, 300 s donnent 1,98 %.
+5. **Pièges de l'API du registre.** `test_compatibility(verbose=True)` du client Python ne renvoie
+   qu'un booléen : les messages d'incompatibilité viennent de l'API REST (`?verbose=true`).
+   `set_compatibility` renvoie un dictionnaire, pas une chaîne. `GET /config/{subject}` répond
+   404 tant que le niveau n'est pas fixé sur le subject lui-même : on le fixe donc explicitement,
+   pour que `check.ps1` puisse le vérifier.
+6. **Un test statistique qui plantait sur une anomalie.** Le test des montants convertissait en
+   MAD des événements `INVALID_CURRENCY` (devise inconnue). Leçon : les statistiques se calculent
+   sur des données valides. C'est aussi l'ordre du pipeline : quarantaine d'abord, détection ensuite.
+
+### Ce que j'ai compris
+

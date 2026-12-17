@@ -1,14 +1,18 @@
 ﻿<#
 .SYNOPSIS
-    PayFlow - test de fumée de la plateforme locale (étape 1).
+    PayFlow - test de fumée de la plateforme locale (étapes 1 et 2).
 
 .DESCRIPTION
     Va au-delà de l'état "healthy" : vérifie que chaque service rend réellement
     le service attendu.
-      - Kafka           : liste des topics, puis aller-retour complet d'un message
+      - Services        : services longs "running (healthy)", services
+                          ponctuels (minio-init, kafka-init) "exited (0)" ;
+      - Kafka           : liste des topics, aller-retour complet d'un message
                           sur un topic temporaire (création, production,
-                          consommation, suppression) ;
-      - Schema Registry : GET /subjects répond un tableau JSON ([] au départ) ;
+                          consommation, suppression), puis les 3 topics de
+                          l'étape 2 avec le bon nombre de partitions ;
+      - Schema Registry : GET /subjects répond un tableau JSON, le sujet
+                          transactions-value existe, compatibilité BACKWARD ;
       - MinIO           : santé de l'API S3 et présence des 4 buckets ;
       - PostgreSQL      : pg_isready et une vraie requête SQL ;
       - Ports publiés sur Windows, puis mémoire réellement consommée.
@@ -83,6 +87,32 @@ try {
     Write-Host "PayFlow - test de fumée ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))" -ForegroundColor Cyan
 
     # ======================================================================
+    # Services: expected state of every container
+    # ======================================================================
+    # Long-running services must be "running" and "healthy". One-shot
+    # services do their job and stop: for them the expected state is
+    # "exited" with exit code 0 (a "running" one-shot would mean it hangs).
+    Write-Section 'Services'
+    $oneShotServices = @('minio-init', 'kafka-init')
+    foreach ($svc in @(docker compose config --services 2>$null)) {
+        $id = @(docker compose ps --all --quiet $svc 2>$null) | Select-Object -First 1
+        if (-not $id) {
+            Add-Result 'Services' "$svc : conteneur absent" $false 'Lance : .\pf.ps1 up'
+            continue
+        }
+        $state = "$(docker inspect --format '{{.State.Status}}|{{.State.ExitCode}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}' $id)".Trim()
+        $status, $code, $health = $state -split '\|'
+        if ($oneShotServices -contains $svc) {
+            $ok = ($status -eq 'exited') -and ($code -eq '0')
+            Add-Result 'Services' "$svc : exited (0) attendu" $ok "état : $status, code $code"
+        }
+        else {
+            $ok = ($status -eq 'running') -and ($health -eq 'healthy')
+            Add-Result 'Services' "$svc : running (healthy) attendu" $ok "état : $status ($health)"
+        }
+    }
+
+    # ======================================================================
     # Kafka
     # ======================================================================
     Write-Section 'Kafka'
@@ -125,6 +155,35 @@ try {
         }
     }
 
+    # Step 2 topics, created by kafka-init (.\pf.ps1 topics): expected
+    # partition count and retention. One describe call for the three topics
+    # (--topic takes a regular expression matched against the full name).
+    $expectedTopics = [ordered]@{
+        'transactions'     = @{ Partitions = 3; RetentionMs = '604800000';  Label = '7 j' }
+        'fraud-alerts'     = @{ Partitions = 3; RetentionMs = '604800000';  Label = '7 j' }
+        'transactions-dlq' = @{ Partitions = 1; RetentionMs = '1209600000'; Label = '14 j' }
+    }
+    $r = Invoke-KafkaShell "kafka-topics --bootstrap-server $bootstrap --describe --topic 'transactions|fraud-alerts|transactions-dlq'"
+    # Summary line of each topic, e.g.:
+    # Topic: transactions  TopicId: ...  PartitionCount: 3  ReplicationFactor: 1  Configs: cleanup.policy=delete,retention.ms=604800000
+    $described = @{}
+    foreach ($line in ($r.Output -split "`n")) {
+        if ($line -match 'Topic:\s*(\S+)\s+TopicId:\s*\S+\s+PartitionCount:\s*(\d+)\s+ReplicationFactor:\s*(\d+)\s+Configs:\s*(.*)$') {
+            $described[$Matches[1]] = @{ Partitions = [int]$Matches[2]; Rf = [int]$Matches[3]; Configs = $Matches[4].Trim() }
+        }
+    }
+    foreach ($name in $expectedTopics.Keys) {
+        $want = $expectedTopics[$name]
+        $label = "Topic '$name' : $($want.Partitions) partition(s), RF 1, rétention $($want.Label)"
+        if (-not $described.ContainsKey($name)) {
+            Add-Result 'Kafka' $label $false "Topic absent - lance : .\pf.ps1 topics"
+            continue
+        }
+        $got = $described[$name]
+        $ok = ($got.Partitions -eq $want.Partitions) -and ($got.Rf -eq 1) -and ($got.Configs -match "retention\.ms=$($want.RetentionMs)(,|$)")
+        Add-Result 'Kafka' $label $ok "PartitionCount: $($got.Partitions), ReplicationFactor: $($got.Rf), Configs: $($got.Configs)"
+    }
+
     # ======================================================================
     # Schema Registry
     # ======================================================================
@@ -138,6 +197,29 @@ try {
     }
     catch {
         Add-Result 'Schema Registry' 'GET http://localhost:8081/subjects' $false $_.Exception.Message
+    }
+
+    # Subject of the transactions value schema (TopicNameStrategy:
+    # <topic>-value), registered by .\pf.ps1 register.
+    $subject = 'transactions-value'
+    try {
+        $resp = Invoke-WebRequest -Uri "http://localhost:8081/subjects/$subject/versions" -UseBasicParsing -TimeoutSec 10 -Headers @{ Accept = 'application/json' }
+        Add-Result 'Schema Registry' "Sujet '$subject' enregistré" ($resp.StatusCode -eq 200) "versions : $(Get-ResponseText $resp)"
+    }
+    catch {
+        Add-Result 'Schema Registry' "Sujet '$subject' enregistré" $false "$($_.Exception.Message) - lance : .\pf.ps1 register"
+    }
+
+    # Subject-level compatibility. Without ?defaultToGlobal=true, the
+    # registry answers 404 if no level was set on the subject itself: this
+    # proves that "register" really set it (the global default is not enough).
+    try {
+        $resp = Invoke-WebRequest -Uri "http://localhost:8081/config/$subject" -UseBasicParsing -TimeoutSec 10 -Headers @{ Accept = 'application/json' }
+        $level = (Get-ResponseText $resp | ConvertFrom-Json).compatibilityLevel
+        Add-Result 'Schema Registry' "Compatibilité de '$subject' = BACKWARD" ($level -eq 'BACKWARD') "compatibilityLevel : $level"
+    }
+    catch {
+        Add-Result 'Schema Registry' "Compatibilité de '$subject' = BACKWARD" $false "$($_.Exception.Message) - lance : .\pf.ps1 register"
     }
 
     # ======================================================================

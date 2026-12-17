@@ -12,16 +12,18 @@ COMPOSE      := docker compose
 PWSH         ?= pwsh
 WAIT_TIMEOUT ?= 240
 SERVICE      ?=
+# Python of the project virtual environment (python3.11 -m venv .venv).
+PYTHON       ?= .venv/bin/python
 
 # Services ponctuels : ils s'arrêtent après leur travail (code 0 attendu).
 # "up --wait" considère tout conteneur arrêté comme un échec : ils sont donc
 # lancés à part, après les services longs.
-ONESHOT      := minio-init
+ONESHOT      := minio-init kafka-init
 # "=" (et non ":=") : la liste n'est calculée qu'au moment où elle sert.
 LONG_RUNNING  = $(filter-out $(ONESHOT),$(shell $(COMPOSE) config --services))
 
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs check restart clean
+.PHONY: help up down ps logs check restart clean topics register
 
 help: ## Affiche cette aide
 	@echo "PayFlow - commandes de la plateforme locale"
@@ -29,11 +31,13 @@ help: ## Affiche cette aide
 	@echo "  make help                 Affiche cette aide"
 	@echo "  make up                   Démarre tous les services et attend qu'ils soient sains"
 	@echo "  make down                 Arrête les conteneurs (volumes et données conservés)"
-	@echo "  make ps                   État des conteneurs (y compris minio-init, terminé)"
+	@echo "  make ps                   État des conteneurs (y compris minio-init et kafka-init, terminés)"
 	@echo "  make logs [SERVICE=nom]   Suit les journaux (tous les services ou un seul)"
 	@echo "  make check                Test de fumée (nécessite pwsh)"
 	@echo "  make restart              down puis up"
 	@echo "  make clean                Supprime conteneurs ET volumes, après confirmation"
+	@echo "  make topics               (Re)crée les topics Kafka (idempotent)"
+	@echo "  make register             Compatibilité BACKWARD + schéma Avro v1 (nécessite .venv)"
 
 up: ## Démarre les services longs (healthy), puis les services ponctuels (code 0)
 	$(COMPOSE) up --detach --wait --wait-timeout $(WAIT_TIMEOUT) $(LONG_RUNNING)
@@ -64,6 +68,12 @@ check: ## Test de fumée
 restart: ## down puis up
 	$(MAKE) down
 	$(MAKE) up
+
+topics: ## Re-runs the idempotent topic creation in a throw-away container
+	$(COMPOSE) run --rm kafka-init
+
+register: ## BACKWARD compatibility on transactions-value + registration of schema v1
+	$(PYTHON) -m generator.register_schema --set-compatibility --schema schemas/transaction_v1.avsc
 
 clean: ## Supprime conteneurs ET volumes, après confirmation explicite
 	@echo "ATTENTION : suppression des conteneurs ET des volumes"

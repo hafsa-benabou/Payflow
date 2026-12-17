@@ -1,0 +1,102 @@
+{
+  "type": "record",
+  "name": "Transaction",
+  "namespace": "ma.payflow.payments",
+  "doc": "Card payment authorization event received by PayFlow in real time (one message = one authorization attempt). Topic 'transactions', subject 'transactions-value', compatibility BACKWARD. Produced by the PayFlow simulator: the *_injected fields are ground-truth labels used to measure the pipeline, never used by the detection rules. Version 2 = version 1 + optional device_id (BACKWARD compatible: a v2 reader fills device_id with its default, null, when reading v1 data).",
+  "fields": [
+    {
+      "name": "transaction_id",
+      "type": {"type": "string", "logicalType": "uuid"},
+      "doc": "Unique identifier of the transaction (UUID v4). The same id sent twice is a duplicate (deduplicated in Silver)."
+    },
+    {
+      "name": "event_time",
+      "type": {"type": "long", "logicalType": "timestamp-millis"},
+      "doc": "Time of the payment at the terminal, in milliseconds since the Unix epoch, UTC. Event time, not ingestion time (ingestion_timestamp is added in Bronze, step 3)."
+    },
+    {
+      "name": "card_pan",
+      "type": "string",
+      "doc": "Card number (PAN): 16 digits, no spaces. SYNTHETIC values only (test BIN prefixes 4000 and 5100, valid Luhn check digit), never a real card. Sensitive: masked and hashed as soon as it enters the platform (step 3)."
+    },
+    {
+      "name": "customer_id",
+      "type": "string",
+      "doc": "Card holder identifier, format C + 6 digits (e.g. C000042). One customer = one card in the simulator. Also used as the Kafka message key."
+    },
+    {
+      "name": "merchant_id",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Merchant identifier, format M + 4 digits (e.g. M0107). Business rule: never null. Null only appears in the injected anomaly MISSING_MERCHANT, which is quarantined."
+    },
+    {
+      "name": "mcc",
+      "type": "string",
+      "doc": "Merchant Category Code, 4 digits. Closed list: 5411 grocery stores, 5812 restaurants, 5541 service stations, 5732 electronics, 4722 travel agencies, 6011 cash withdrawal."
+    },
+    {
+      "name": "channel",
+      "type": "string",
+      "doc": "Where the payment happens. Closed list: POS (card terminal in a shop), ECOM (online payment), ATM (cash withdrawal)."
+    },
+    {
+      "name": "city",
+      "type": "string",
+      "doc": "City of the terminal (POS, ATM) or of the merchant (ECOM). Closed list: the 14 cities of the reference data (8 Moroccan cities, 6 foreign cities), see docs/modele_donnees.md."
+    },
+    {
+      "name": "country",
+      "type": "string",
+      "doc": "Country of the terminal or merchant, ISO 3166-1 alpha-2, upper case. Closed list: MA, FR, ES, BE, GB, US, AE."
+    },
+    {
+      "name": "latitude",
+      "type": "double",
+      "doc": "Latitude of the terminal (POS, ATM) or of the merchant (ECOM), decimal degrees (WGS84). Used by the geo-impossibility rule."
+    },
+    {
+      "name": "longitude",
+      "type": "double",
+      "doc": "Longitude of the terminal (POS, ATM) or of the merchant (ECOM), decimal degrees (WGS84). Used by the geo-impossibility rule."
+    },
+    {
+      "name": "amount",
+      "type": "string",
+      "doc": "Amount as a decimal string with exactly 2 decimals, e.g. \"149.90\". Never a float: binary floating point cannot represent most decimal amounts exactly. Business rule: strictly positive. Typed decimal(12,2) in Silver."
+    },
+    {
+      "name": "currency",
+      "type": "string",
+      "doc": "Currency of the amount, ISO 4217, upper case, consistent with the country. Closed list: MAD (MA), EUR (FR, ES, BE), GBP (GB), USD (US), AED (AE)."
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "doc": "Authorization result. Closed list: APPROVED, DECLINED."
+    },
+    {
+      "name": "is_fraud_injected",
+      "type": "boolean",
+      "doc": "Ground truth from the simulator: true if this event belongs to an injected fraud scenario. Used only to measure the fraud engine (precision, recall), never by its rules."
+    },
+    {
+      "name": "fraud_type_injected",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Ground truth: injected fraud type, null when is_fraud_injected is false. Closed list: VELOCITY, AMOUNT_OUTLIER, GEO_IMPOSSIBLE."
+    },
+    {
+      "name": "anomaly_type_injected",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Ground truth: injected data-quality anomaly, null if none. Closed list: NON_POSITIVE_AMOUNT, INVALID_CURRENCY, INVALID_COUNTRY, MISSING_MERCHANT, FUTURE_TIMESTAMP, DUPLICATE, LATE_EVENT (LATE_EVENT is valid but late: it must not be rejected)."
+    },
+    {
+      "name": "device_id",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Added in version 2. Identifier of the customer's device used for the payment (e.g. dev-1a2b3c4d5e6f). Optional with default null: events written with version 1 are read with device_id = null."
+    }
+  ]
+}

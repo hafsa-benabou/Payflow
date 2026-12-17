@@ -1,0 +1,8 @@
+# PayFlow - development dependencies (tests).
+#   .\.venv\Scripts\python -m pip install -r requirements-dev.txt
+-r requirements.txt
+
+pytest==9.2.0
+# Used directly by the tests (parse_schema, validate, schema resolution). Already installed
+# by confluent-kafka[avro]; pinned here because the tests import it.
+fastavro==1.14.0

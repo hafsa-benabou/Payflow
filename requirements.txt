@@ -1,0 +1,11 @@
+# PayFlow - Python dependencies of the generator (step 2).
+# Python 3.11 (py -3.11 -m venv .venv). Versions pinned to the ones actually installed
+# and tested (pip list, 2026-12-17).
+#   .\.venv\Scripts\python -m pip install -r requirements.txt
+
+# Kafka client (librdkafka) + Schema Registry client + Avro serializers (fastavro).
+confluent-kafka[avro]==2.16.2
+# Merchant names of the simulated world (start-up only, never per event).
+Faker==40.69.0
+# Reads the connection settings from .env.
+python-dotenv==1.2.4
