@@ -1,0 +1,33 @@
+# =============================================================================
+# Line-ending and binary rules for Git.
+#
+# Why: this repository is edited on Windows (CRLF by default) but most of its
+# scripts run inside Linux containers, where a stray CR breaks them
+# (bash: $'\r': command not found). These rules make line endings explicit
+# and identical for every clone, whatever the local core.autocrlf setting.
+# The repository itself always stores LF; "eol" only sets what is written
+# to the working tree on checkout.
+# =============================================================================
+
+# Default: Git detects text files, stores them with LF and checks them out
+# with LF on every OS (Python, YAML, SQL, Markdown, Makefile, compose file...).
+* text=auto eol=lf
+
+# Windows-only scripts (PowerShell, cmd): checked out with CRLF, the native
+# Windows convention expected by Windows PowerShell 5.1 and cmd.exe.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts are mounted read-only into Linux containers
+# (e.g. ./scripts/kafka:/scripts:ro): they must always stay LF.
+*.sh  text eol=lf
+
+# Avro schemas: read by Python on Windows and by JVM tools in containers;
+# kept LF so their bytes (and diffs) are the same everywhere.
+*.avsc text eol=lf
+
+# Binary files: never converted, never diffed as text.
+*.pdf binary
+*.png binary
+*.jpg binary
