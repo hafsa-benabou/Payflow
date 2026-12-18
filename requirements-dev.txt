@@ -6,3 +6,6 @@ pytest==9.2.0
 # Used directly by the tests (parse_schema, validate, schema resolution). Already installed
 # by confluent-kafka[avro]; pinned here because the tests import it.
 fastavro==1.14.0
+# Reads config/silver_rules.yaml (tests/test_silver_config.py). Same version as in
+# the Spark image (docker/spark/Dockerfile).
+PyYAML==6.0.5

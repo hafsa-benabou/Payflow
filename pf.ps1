@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Mêmes cibles que le Makefile : help, up, down, ps, logs, check, restart, clean,
-    topics, register.
+    topics, register, et pour Spark (étape 3) : spark-build, bronze, silver, gold,
+    pipeline, verify-pan, lake, spark-test.
     Les commandes s'exécutent toujours depuis la racine du dépôt, quel que soit
     le dossier courant. Code retour : 0 en cas de succès, 1 en cas d'échec.
 
@@ -41,6 +42,13 @@ $OneShotServices = @('minio-init', 'kafka-init')
 # Python of the project virtual environment (step 2: py -3.11 -m venv .venv).
 $VenvPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 
+# Spark (step 3): image built by "spark-build", jobs mounted from ./src.
+# The driver heap is also set in spark-defaults.conf, but in client mode only the
+# command-line option sizes the JVM that is being started.
+$SparkImage = 'payflow/spark:3.5.10-delta3.3.3'
+$SparkDriverMemory = '768m'
+$SparkJobsDir = '/opt/payflow/src/payflow/jobs'
+
 # Code retour final du script (modifié en cas d'échec ou d'annulation).
 $script:ExitCode = 0
 
@@ -67,6 +75,16 @@ Usage : .\pf.ps1 <commande> [service]
   clean             Supprime les conteneurs ET les volumes (toutes les données), après confirmation
   topics            (Re)crée les topics Kafka : transactions, fraud-alerts, transactions-dlq (idempotent)
   register          Compatibilité BACKWARD + enregistrement du schéma Avro v1 (nécessite .venv)
+
+Spark / Delta Lake (étape 3, profil "spark" : un conteneur par job, supprimé à la fin)
+  spark-build       Construit l'image Spark (JAR et paquets Python inclus) et affiche sa taille
+  bronze            Kafka -> s3a://bronze/transactions (PAN masqué + jeton, jamais en clair)
+  silver            Bronze -> s3a://silver/transactions et transactions_rejected (MERGE)
+  gold              Silver -> s3a://gold/* (agrégats par jour, réécriture complète)
+  pipeline          bronze, puis silver, puis gold ; s'arrête à la première erreur
+  verify-pan        Contrôle qu'aucun PAN n'est stocké en clair (code 0 OK, 1 PAN trouvé, 2 détecteur KO)
+  lake              Lignes, version Delta et 3 dernières opérations de chaque table
+  spark-test        Tests pytest Spark dans le conteneur (tests/spark)
 
 Équivalent Linux/macOS : make <commande>  (journaux d'un service : make logs SERVICE=kafka)
 "@
@@ -198,6 +216,85 @@ function Register-Schema {
     Write-Success "Schéma v1 enregistré."
 }
 
+# --------------------------------------------------------------------------
+# Spark (step 3)
+# --------------------------------------------------------------------------
+# Runs a command in a throw-away "spark" container and returns its exit code.
+# -T: no pseudo-terminal, so the output can be piped or redirected.
+# --name: "compose run" ignores container_name (it would name the container
+# payflow-spark-run-<id>); a fixed name makes a second simultaneous job fail at
+# once, so only one Spark writer can exist (Delta on S3: single writer).
+# "| Out-Host": the container output goes to the console and does not become part
+# of the function's return value (only the exit code is returned).
+function Invoke-SparkContainer([string[]]$Arguments) {
+    Assert-EnvFile
+    & docker compose --profile spark run --rm -T --name payflow-spark spark @Arguments | Out-Host
+    return $LASTEXITCODE
+}
+
+function Get-SparkFailureHint([int]$Code) {
+    if ($Code -eq 137) {
+        return " Code 137 = conteneur tué, très probablement par manque de mémoire (limite 1,5 Go) : voir docs/etape-3-spark-delta.md, budget mémoire."
+    }
+    return ''
+}
+
+# spark-submit of one job of src/payflow/jobs; returns its exit code.
+function Invoke-SparkSubmit([string]$Job) {
+    return Invoke-SparkContainer @('spark-submit', '--driver-memory', $SparkDriverMemory, "$SparkJobsDir/$Job.py")
+}
+
+function Invoke-SparkJob([string]$Job) {
+    Write-Step "Spark : $Job..."
+    $code = Invoke-SparkSubmit $Job
+    if ($code -ne 0) {
+        throw "Le job Spark '$Job' a échoué (code retour $code).$(Get-SparkFailureHint $code)"
+    }
+    Write-Success "Job '$Job' terminé."
+}
+
+function Build-SparkImage {
+    Write-Step "Construction de l'image $SparkImage (téléchargements uniquement pendant la construction)..."
+    Invoke-Compose @('--profile', 'spark', 'build', 'spark')
+    $size = docker image ls $SparkImage --format '{{.Size}}'
+    Write-Success "Image $SparkImage construite (taille : $size)."
+}
+
+function Invoke-Pipeline {
+    foreach ($job in @('bronze_ingest', 'silver_transform', 'gold_aggregate')) {
+        Invoke-SparkJob $job
+    }
+    Write-Success "Pipeline Bronze -> Silver -> Gold terminé."
+}
+
+# The exit code is passed through: 0 = no PAN found, 1 = PAN found,
+# 2 = detector broken or tables missing.
+function Invoke-VerifyPan {
+    Write-Step "Recherche de PAN en clair dans le lac (6 tables + journaux Delta + checkpoint)..."
+    $code = Invoke-SparkSubmit 'verify_no_pan'
+    switch ($code) {
+        0 { Write-Success "Aucun PAN en clair (rapport : docs/preuves/etape3_verify_no_pan.txt)." }
+        1 { Write-Failure "PAN en clair trouvé : voir docs/preuves/etape3_verify_no_pan.txt." }
+        2 { Write-Failure "Détecteur en échec ou tables absentes : le résultat n'est pas fiable." }
+        default { Write-Failure "verify_no_pan a échoué (code retour $code).$(Get-SparkFailureHint $code)" }
+    }
+    $script:ExitCode = $code
+}
+
+function Show-Lake {
+    Write-Step "État des tables Delta (lignes, version, historique)..."
+    $code = Invoke-SparkSubmit 'lake_status'
+    if ($code -ne 0) { throw "lake_status a échoué (code retour $code).$(Get-SparkFailureHint $code)" }
+}
+
+function Invoke-SparkTests {
+    Write-Step "Tests Spark (pytest dans le conteneur, local[1])..."
+    # -p no:cacheprovider: the tests folder is mounted read-only.
+    $code = Invoke-SparkContainer @('python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '/opt/payflow/tests/spark')
+    if ($code -ne 0) { throw "Tests Spark en échec (code retour $code).$(Get-SparkFailureHint $code)" }
+    Write-Success "Tests Spark réussis."
+}
+
 function Remove-Platform {
     Write-Host "ATTENTION : cette commande supprime les conteneurs ET les volumes :" -ForegroundColor Yellow
     Write-Host "  payflow_kafka_data, payflow_minio_data, payflow_postgres_data" -ForegroundColor Yellow
@@ -235,6 +332,14 @@ try {
         'clean'   { Assert-Docker; Remove-Platform }
         'topics'  { Assert-Docker; Update-Topics }
         'register' { Assert-Docker; Register-Schema }
+        'spark-build' { Assert-Docker; Build-SparkImage }
+        'bronze'      { Assert-Docker; Invoke-SparkJob 'bronze_ingest' }
+        'silver'      { Assert-Docker; Invoke-SparkJob 'silver_transform' }
+        'gold'        { Assert-Docker; Invoke-SparkJob 'gold_aggregate' }
+        'pipeline'    { Assert-Docker; Invoke-Pipeline }
+        'verify-pan'  { Assert-Docker; Invoke-VerifyPan }
+        'lake'        { Assert-Docker; Show-Lake }
+        'spark-test'  { Assert-Docker; Invoke-SparkTests }
         default {
             Write-Failure "Commande inconnue : '$Command'."
             Write-Host ""

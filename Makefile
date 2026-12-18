@@ -22,8 +22,17 @@ ONESHOT      := minio-init kafka-init
 # "=" (et non ":=") : la liste n'est calculée qu'au moment où elle sert.
 LONG_RUNNING  = $(filter-out $(ONESHOT),$(shell $(COMPOSE) config --services))
 
+# Spark (step 3): one throw-away container per job (profile "spark").
+# --name: "compose run" ignores container_name; a fixed name forbids two
+# simultaneous jobs (Delta on S3 accepts a single writer).
+SPARK_RUN    := $(COMPOSE) --profile spark run --rm -T --name payflow-spark spark
+SPARK_SUBMIT := $(SPARK_RUN) spark-submit --driver-memory 768m
+SPARK_JOBS   := /opt/payflow/src/payflow/jobs
+SPARK_IMAGE  := payflow/spark:3.5.10-delta3.3.3
+
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs check restart clean topics register
+.PHONY: help up down ps logs check restart clean topics register \
+        spark-build bronze silver gold pipeline verify-pan lake spark-test
 
 help: ## Affiche cette aide
 	@echo "PayFlow - commandes de la plateforme locale"
@@ -38,6 +47,16 @@ help: ## Affiche cette aide
 	@echo "  make clean                Supprime conteneurs ET volumes, après confirmation"
 	@echo "  make topics               (Re)crée les topics Kafka (idempotent)"
 	@echo "  make register             Compatibilité BACKWARD + schéma Avro v1 (nécessite .venv)"
+	@echo ""
+	@echo "  Spark / Delta Lake (étape 3)"
+	@echo "  make spark-build          Construit l'image Spark et affiche sa taille"
+	@echo "  make bronze               Kafka -> s3a://bronze/transactions"
+	@echo "  make silver               Bronze -> s3a://silver/transactions (+ transactions_rejected)"
+	@echo "  make gold                 Silver -> s3a://gold/* (réécriture complète)"
+	@echo "  make pipeline             bronze, silver, gold ; s'arrête à la première erreur"
+	@echo "  make verify-pan           Aucun PAN en clair ? (code 0 OK, 1 PAN trouvé, 2 détecteur KO)"
+	@echo "  make lake                 Lignes, version et historique des tables Delta"
+	@echo "  make spark-test           Tests pytest Spark dans le conteneur"
 
 up: ## Démarre les services longs (healthy), puis les services ponctuels (code 0)
 	$(COMPOSE) up --detach --wait --wait-timeout $(WAIT_TIMEOUT) $(LONG_RUNNING)
@@ -74,6 +93,35 @@ topics: ## Re-runs the idempotent topic creation in a throw-away container
 
 register: ## BACKWARD compatibility on transactions-value + registration of schema v1
 	$(PYTHON) -m generator.register_schema --set-compatibility --schema schemas/transaction_v1.avsc
+
+spark-build: ## Builds the Spark image (all downloads happen here) and shows its size
+	$(COMPOSE) --profile spark build spark
+	@docker image ls $(SPARK_IMAGE) --format 'Image $(SPARK_IMAGE) : {{.Size}}'
+
+bronze: ## Kafka -> Delta Bronze
+	$(SPARK_SUBMIT) $(SPARK_JOBS)/bronze_ingest.py
+
+silver: ## Delta Bronze -> Silver (MERGE, re-runnable)
+	$(SPARK_SUBMIT) $(SPARK_JOBS)/silver_transform.py
+
+gold: ## Delta Silver -> Gold (full overwrite)
+	$(SPARK_SUBMIT) $(SPARK_JOBS)/gold_aggregate.py
+
+# Sequential recipe (never parallel, even with make -j): each line must succeed
+# before the next one runs, so make stops at the first failing job.
+pipeline: ## Bronze -> Silver -> Gold
+	$(MAKE) bronze
+	$(MAKE) silver
+	$(MAKE) gold
+
+verify-pan: ## Exit code 0 = no PAN, 1 = PAN found, 2 = detector broken
+	$(SPARK_SUBMIT) $(SPARK_JOBS)/verify_no_pan.py
+
+lake: ## Rows, Delta version and last 3 operations of each table
+	$(SPARK_SUBMIT) $(SPARK_JOBS)/lake_status.py
+
+spark-test: ## Spark tests in the container (tests folder mounted read-only)
+	$(SPARK_RUN) python3 -m pytest -q -p no:cacheprovider /opt/payflow/tests/spark
 
 clean: ## Supprime conteneurs ET volumes, après confirmation explicite
 	@echo "ATTENTION : suppression des conteneurs ET des volumes"

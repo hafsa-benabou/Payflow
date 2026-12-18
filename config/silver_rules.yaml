@@ -1,0 +1,31 @@
+# =============================================================================
+# PayFlow - Silver validation rules (step 3)
+# -----------------------------------------------------------------------------
+# Read by src/payflow/jobs/silver_transform.py. The rules only look at the DATA,
+# never at the *_injected labels (labels are only used to measure the rules).
+#
+# Reference time = kafka_timestamp: the time the message reached Kafka (Kafka
+# CreateTime, set by the producer when it sends the event). It is NOT the Bronze
+# ingestion_timestamp: Spark may replay a backlog hours or days later, and every
+# event would then look "late" (see docs/etape-3-spark-delta.md, section 5).
+#
+# The closed lists mirror docs/modele_donnees.md and generator/reference_data.py;
+# tests/test_silver_config.py fails if they drift apart.
+# =============================================================================
+
+# Rejected with reason EVENT_TIME_IN_FUTURE if event_time > kafka_timestamp + 5 min.
+# 5 min tolerates clock skew between the terminal and the platform; the injected
+# FUTURE_TIMESTAMP anomalies are 1 to 24 h ahead.
+future_tolerance_minutes: 5
+
+# Flagged is_late_event (row KEPT in Silver) if event_time < kafka_timestamp - 60 min.
+# Normal events reach Kafka within seconds; the injected LATE_EVENT anomalies are
+# 2 to 6 h late, so 60 min separates the two with a wide margin on both sides.
+late_threshold_minutes: 60
+
+# Closed lists (docs/modele_donnees.md, section 2). Any other value is rejected.
+allowed_values:
+  currency: [MAD, EUR, GBP, USD, AED]
+  country: [MA, FR, ES, BE, GB, US, AE]
+  channel: [POS, ECOM, ATM]
+  status: [APPROVED, DECLINED]

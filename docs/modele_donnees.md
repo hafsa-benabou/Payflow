@@ -217,18 +217,46 @@ vaut par défaut `max(5000, débit × 300)` (option `--pool-size`). Les clients,
 (`M` + 4 chiffres, noms générés par Faker) sont tirés d'une graine **fixe** : le même client a
 toujours la même carte et le même profil, d'un lancement à l'autre.
 
-## 3. Protection des données (loi 09-08)
+## 3. Protection des données (loi 09-08, PCI DSS)
 
-- Le PAN complet **n'est jamais écrit** dans le lac de données.
-- On garde deux choses : le PAN masqué `**** **** **** 6467` (pour l'affichage) et un **jeton**
-  `SHA-256(sel + PAN)` (pour relier les transactions d'une même carte sans connaître le numéro).
-- Le sel est un secret, stocké dans `.env`, jamais dans le code. Seule la plateforme le lit
-  (Bronze, étape 3) : le générateur ne le connaît pas (§ 2.4).
+- Le PAN complet **n'est jamais écrit** dans le lac de données : ni en colonne, ni dans le
+  message brut, ni dans le corps Avro, ni dans les journaux Delta. Bronze (étape 3) lit le PAN
+  **en mémoire**, calcule les deux colonnes ci-dessous et l'écarte avant toute écriture ;
+  `.\pf.ps1 verify-pan` le contrôle sur les 6 tables.
+- **`pan_masked`** : les **6 premiers et les 4 derniers chiffres**, les autres remplacés par `*`,
+  longueur conservée : `400012******6467` pour une carte de 16 chiffres. Les séparateurs
+  (espaces, tirets) sont retirés avant. Hors de 13 à 19 chiffres, la valeur n'est pas un PAN
+  valide : **tous** les chiffres sont masqués.
+- **`pan_token`** = `SHA-256(sel + chiffres du PAN)`, en hexadécimal : relie les transactions
+  d'une même carte (vélocité, profil client) sans connaître le numéro.
+- Le **sel** est un secret aléatoire d'au moins 32 caractères, stocké dans `.env`, jamais dans le
+  code ni dans les journaux. Les jobs Spark refusent de démarrer s'il manque ou s'il est trop
+  court (sans jamais l'afficher). Seule la plateforme le lit : le générateur ne le connaît
+  pas (§ 2.4).
 - Le générateur n'émet que des **PAN de test** (préfixes 4000 et 5100, clé de Luhn valide),
   jamais un vrai numéro de carte.
 
 *Pourquoi un sel ?* Un PAN a peu de combinaisons possibles : sans sel, on retrouverait le numéro
 en hachant tous les PAN possibles. Le sel rend cette attaque impossible sans le secret.
+
+**Pourquoi masquer en « 6 + 4 » et pas seulement les 4 derniers chiffres ?**
+
+- **PCI DSS** l'autorise : un PAN affiché peut montrer au plus le BIN et les 4 derniers chiffres
+  (exigence 3.4.1 de PCI DSS v4.0 ; « 6 premiers et 4 derniers » dans les versions
+  antérieures). On s'en tient aux **6** premiers, même si les BIN passent à 8 chiffres : c'est
+  la lecture la plus prudente.
+- **Le BIN est utile à la lutte contre la fraude** : il identifie la banque émettrice, le
+  réseau, le pays d'émission et le type de carte (débit, crédit, prépayée). Exemples : une
+  carte émise à l'étranger utilisée en rafale au Maroc, une attaque par énumération sur un même
+  BIN, des taux de refus par émetteur. Tout cela sans le numéro complet.
+- **Le vrai secret, c'est le sel, pas le masque.** Pour une carte de 16 chiffres, le masque
+  laisse 6 chiffres inconnus, dont le dernier est la clé de Luhn : environ 100 000 candidats.
+  Avec `pan_masked` **et** le sel, on retrouverait donc le PAN en hachant ces candidats en
+  quelques millisecondes. Sans le sel, le jeton ne permet rien. D'où les règles du sel :
+  aléatoire, au moins 32 caractères, uniquement dans `.env`, jamais affiché, jamais dans un
+  plan Spark visible (interface Spark et journal d'événements désactivés, étape 3).
+- Le jeton est une **pseudonymisation**, pas une anonymisation : au sens de la loi 09-08, les
+  données restent personnelles (la carte reste ré-identifiable par qui détient le sel).
 
 ## 4. Les fraudes injectées (problème 1)
 
@@ -322,13 +350,20 @@ doit tous les retrouver, et un second lancement sur la même date ne doit rien d
 
 | Couche | Contenu | Grain |
 |---|---|---|
-| Bronze | Message brut + métadonnées Kafka (topic, partition, offset, horodatage Kafka, id de schéma) + `ingestion_timestamp`, PAN déjà masqué | Un message reçu |
+| Bronze | Champs du message décodés **sans le PAN** (`pan_masked`, `pan_token` à la place) + empreinte SHA-256 du message brut (pas le message lui-même, qui contient le PAN) + métadonnées Kafka (topic, partition, offset, horodatage Kafka, clé, id de schéma) + statut de décodage + `ingestion_timestamp` | Un message reçu |
 | Silver | Typé, validé, dédoublonné | Une transaction |
-| Quarantaine | Lignes rejetées + raison | Une ligne rejetée |
+| Quarantaine | Lignes rejetées + raisons (`silver/transactions_rejected` à l'étape 3) | Une ligne rejetée |
 | Gold | Agrégats par marchand, jour, ville, canal ; profil de dépense par client | Selon l'agrégat |
 | Alertes | Une alerte de fraude | Une alerte |
 
 **`ingestion_timestamp`** n'est pas dans le message Avro : c'est l'heure à laquelle Spark lit
 le message, ajoutée en Bronze (étape 3). L'écart `ingestion_timestamp − event_time` mesure la
-latence de bout en bout et fait apparaître les `LATE_EVENT` (écart de plusieurs heures) et les
-`FUTURE_TIMESTAMP` (écart négatif).
+latence de bout en bout.
+
+**Heure de référence des règles Silver : `kafka_timestamp`**, l'heure d'écriture du message
+dans Kafka, et non `ingestion_timestamp`. Spark peut relire le topic des heures ou des jours plus
+tard (rattrapage d'un retard, rejeu) : avec `ingestion_timestamp`, tous les paiements
+paraîtraient en retard. `kafka_timestamp`, lui, ne dépend pas du moment où l'on traite.
+Seuils (fichier `config/silver_rules.yaml`) : `FUTURE_TIMESTAMP` si `event_time` dépasse
+`kafka_timestamp` de plus de 5 min ; `is_late_event` (accepté, non rejeté) si `event_time` est
+antérieur à `kafka_timestamp` de plus de 1 h.

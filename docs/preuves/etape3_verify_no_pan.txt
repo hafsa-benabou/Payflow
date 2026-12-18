@@ -1,0 +1,50 @@
+PayFlow - etape 3 - verification 'aucun PAN dans le lac'
+generated : 2026-12-18T18:53:39Z
+
+1. Positive controls (a detector that finds nothing must prove it can find something)
+   luhn scan, synthetic row containing 4111111111111111   : found 1 (expected 1)
+   luhn scan, same digits inside a hex token 'a...f'  : found 0 (expected 0, boundary rule)
+   ground truth, real PAN set + control, row with '4111 1111-1111 1111' : found 1 (expected 1)
+
+2. Column names (forbidden: card_number, card_pan, pan, payload, value, nested fields included)
+   bronze.transactions             30 columns, forbidden: none
+   silver.transactions             25 columns, forbidden: none
+   silver.transactions_rejected    33 columns, forbidden: none
+   gold.daily_kpis                  9 columns, forbidden: none
+   gold.merchant_daily              6 columns, forbidden: none
+   gold.country_daily               6 columns, forbidden: none
+
+3. Luhn scan of every column cast to string (runs of 13-19 digits not touching a letter or digit)
+   table                             rows candidates luhn_valid
+   bronze.transactions              67094          0          0
+   silver.transactions              65330          0          0
+   silver.transactions_rejected      1472          0          0
+   gold.daily_kpis                     28          0          0
+   gold.merchant_daily                711          0          0
+   gold.country_daily                  14          0          0
+
+4. Ground truth: 67075 Kafka messages decoded in memory, 61527 distinct PANs (lengths [16]), separators removed before the search
+   scope                                          windows  matches
+   bronze.transactions                               4084        0
+   silver.transactions                               2372        0
+   silver.transactions_rejected                        95        0
+   gold.daily_kpis                                      0        0
+   gold.merchant_daily                                  0        0
+   gold.country_daily                                   0        0
+   bronze.transactions _delta_log json/crc              0        0
+   silver.transactions _delta_log json/crc              0        0
+   silver.transactions_rejected _delta_log json/crc         0        0
+   gold.daily_kpis _delta_log json/crc                  0        0
+   gold.merchant_daily _delta_log json/crc              0        0
+   gold.country_daily _delta_log json/crc               0        0
+   bronze streaming checkpoint                          0        0
+
+5. Token consistency (salt from the environment, never printed)
+   records in both Kafka and Bronze             : 67075
+   sample: sha256(salt + PAN from Kafka) == pan_token in Bronze : 1000/1000 (100.00 %)
+   PANs with more than one token                 : 0 of 61527
+   tokens shared by several PANs                 : 0 of 61527
+
+6. Examples of pan_masked in Bronze: 400008******3087, 510055******6153, 400094******3069
+
+RESULT: exit code 0 = OK - no PAN in the lake

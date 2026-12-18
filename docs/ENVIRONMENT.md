@@ -62,6 +62,7 @@ Ce document sera mis à jour à chaque module qui introduit un nouvel outil ou m
 | ✅ **Testé** | Le fonctionnement a été vérifié par une exécution réelle |
 | 🔎 **Présence confirmée** | L'outil est installé et répond à une commande de version, mais son usage n'a pas été testé |
 | ⏸️ **Installé, non utilisé** | Présent sur la machine, mais volontairement hors du périmètre PayFlow |
+| ⏳ **Écrit, non exécuté** | Fichiers prêts, construction ou exécution en attente |
 
 ### Inventaire
 
@@ -83,6 +84,7 @@ Ce document sera mis à jour à chaque module qui introduit un nouvel outil ou m
 | Node.js | 22.23.3 | 🔎 Présence confirmée | Non requis à ce stade |
 | npm | 10.9.9 | 🔎 Présence confirmée | Non requis à ce stade |
 | Power BI Desktop | 2.160.1233.0 | 🔎 Présence confirmée | Restitution (couche de visualisation) |
+| Image Spark PayFlow | `payflow/spark:3.5.10-delta3.3.3` (base `apache/spark:3.5.10-scala2.12-java17-python3-ubuntu`, Delta 3.3.3 ; 2,44 Go) | ✅ Testé (étape 3 : pipeline, `verify-pan`, 72 tests) | Jobs Bronze / Silver / Gold (étape 3), profil Compose `spark` ; voir [etape-3-spark-delta.md](etape-3-spark-delta.md) |
 
 ### Outils absents (volontairement non installés)
 
@@ -119,7 +121,7 @@ flowchart TB
         PGLOCAL["PostgreSQL 18.6 local<br/>port 5432 — arrêté, hors PayFlow"]
         PBI["Power BI Desktop"]
 
-        subgraph WSL["WSL 2 — plafond 6 Go"]
+        subgraph WSL["WSL 2 — plafond 4 Go (6 Go jusqu'à l'étape 3)"]
             subgraph DD["Docker Desktop 4.67.0 / Engine 29.3.1"]
                 direction TB
                 HW["hello-world<br/>(test validé)"]
@@ -176,8 +178,8 @@ flowchart TB
 | D8 | **Isoler PostgreSQL PayFlow dans Docker** | Version fixée et versionnée avec le projet, données isolées, environnement reproductible et jetable. |
 | D9 | **Port hôte 5433 → port conteneur 5432** | Le port 5432 de l'hôte reste réservé au PostgreSQL local. Le port 5433 était libre lors du dernier audit. |
 | D10 | **Préserver les bases PostgreSQL locales** | Elles peuvent contenir les données d'autres projets. Le service local reste arrêté et n'est pas modifié. |
-| D11 | **Conserver le plafond WSL de 6 Go** | Il protège Windows d'une saturation mémoire (environ 1 à 2,6 Go libres observés côté hôte). À réévaluer sur mesures réelles. |
-| D12 | **Docker Compose Profiles** | La stack complète ne tient probablement pas en même temps dans 6 Go. Les profils permettent de lancer seulement le groupe de services utile au module en cours. |
+| D11 | **Conserver le plafond WSL de 6 Go**, puis le **ramener à 4 Go** (étape 3, 18/12/2026) | Il protège Windows d'une saturation mémoire (environ 1 à 2,6 Go libres observés côté hôte). Révision sur mesures réelles : à 6 Go, la VM gardait jusqu'à 3,3–3,5 Go et Windows a manqué de mémoire virtuelle, ce qui a arrêté la VM pendant un job (§ 6.6). 4 Go et `autoMemoryReclaim=dropCache` couvrent le pic mesuré de tous les conteneurs (2 126 Mio). |
+| D12 | **Docker Compose Profiles** | La stack complète ne tient probablement pas en même temps dans le plafond WSL. Les profils permettent de lancer seulement le groupe de services utile au module en cours. |
 | D13 | **Limites CPU et RAM par service** | Elles empêchent un service gourmand (Spark, Kafka) d'accaparer la VM ou de ralentir tout le poste. Les valeurs seront fixées à partir de mesures. |
 | D14 | **Reporter Ubuntu, GitHub CLI, Terraform et AWS CLI** | Ces outils ne sont pas nécessaires à ce stade. Les installer trop tôt ajoute de la maintenance sans bénéfice. |
 | D15 | **Dépendances installées progressivement** | Chaque module ajoute uniquement ce dont il a besoin, ce qui garde l'environnement maîtrisé et facilite l'identification des conflits. |
@@ -201,13 +203,14 @@ flowchart TB
 
 | Paramètre | Valeur | Source |
 |---|---|---|
-| Plafond mémoire WSL 2 | 6 Go | `.wslconfig` → `[wsl2] memory=6GB` |
-| Mémoire accessible au moteur Docker | 5,786 GiB | `docker info` |
+| Plafond mémoire WSL 2 | 4 Go depuis le 18/12/2026 (6 Go auparavant) | `.wslconfig` → `[wsl2] memory=4GB` ; ancienne version dans `.wslconfig.bak` |
+| Libération automatique du cache de la VM | `dropCache` | `.wslconfig` → `[experimental] autoMemoryReclaim=dropCache` (WSL 2.6.3 : clé lue seulement dans `[experimental]`) |
+| Mémoire accessible au moteur Docker | 3,82 GiB (5,786 GiB à 6 Go) ; *swap* 1 Go | `docker info`, `free -m` dans la VM |
 | CPU accessibles au moteur Docker | 12 processeurs logiques | `docker info` (aucune limite configurée) |
 | Mémoire `vmmemWSL` juste après le démarrage | 2 842 Mo | Gestionnaire de processus |
 | Mémoire `vmmemWSL` au repos | 285 Mo | Gestionnaire de processus |
 
-La VM WSL 2 **rend de la mémoire à Windows quand elle est inactive** (2 842 → 285 Mo). Dès que des conteneurs tournent, elle peut remonter jusqu'au plafond de 6 Go.
+La VM WSL 2 **rend de la mémoire à Windows quand elle est inactive** (2 842 → 285 Mo). Dès que des conteneurs tournent, elle peut remonter jusqu'à son plafond (4 Go, 6 Go jusqu'à l'étape 3).
 
 ### 6.3 Contraintes d'exécution simultanée
 
@@ -233,6 +236,46 @@ docker system df
 ```
 
 Les limites de ressources et une éventuelle révision du plafond WSL seront décidées **sur la base de ces mesures**.
+
+### 6.6 Spark (étape 3)
+
+Spark est le premier service qui ne tourne pas en permanence : il appartient au **profil Compose
+`spark`**, ignoré par `docker compose up` et par `.\pf.ps1 up`. Chaque job démarre son propre
+conteneur, supprimé à la fin (`docker compose --profile spark run --rm -T --name payflow-spark
+spark …` ; `--name` car `run` ignore `container_name`).
+
+| Paramètre | Valeur |
+|---|---|
+| Image | `payflow/spark:3.5.10-delta3.3.3`, construite par `.\pf.ps1 spark-build` (2,44 Go sur disque, 0,93 Go compressés) |
+| Limite mémoire du conteneur | 1,5 Go |
+| Tas du driver | 768 Mo (`--driver-memory 768m`) |
+| Lot Kafka maximal | 10 000 offsets ; 4 partitions de *shuffle* |
+| Services arrêtés pendant Spark | PostgreSQL (`docker compose stop postgres`, à relancer avec `docker compose start postgres`) |
+| Pic mémoire mesuré du conteneur | Silver : 1 009 Mio (`docker stats`), 1 163 Mio cache compris (`memory.peak`) ; job le plus gourmand, `verify-pan` : 1 160 / 1 305 Mio ; tous conteneurs : 2 126 Mio au plus (détail : [etape-3-spark-delta.md](etape-3-spark-delta.md) § 5) |
+
+**Seuils appliqués avant chaque opération** (mesurés côté Windows avec
+`Get-CimInstance Win32_OperatingSystem`) :
+
+| Opération | Mémoire virtuelle libre | RAM libre |
+|---|---|---|
+| Légère (lot de 500 messages, écriture de fichiers, pytest sur l'hôte) | ≥ 1 Go | — |
+| Lourde (`docker pull`, `docker build`, conteneur Spark) | ≥ 2 Go | ≥ 800 Mo |
+
+Avant une opération lourde, on libère la mémoire de la VM : `docker compose stop` si la pile est
+inutile (pull, build ; arrêt simple, volumes conservés), puis
+`wsl -d docker-desktop -u root sh -c "sync; echo 3 > /proc/sys/vm/drop_caches"`, 60 s d'attente
+et mesure. Seuil non atteint : nouvelle mesure toutes les 2 min, 3 fois au plus, puis arrêt.
+
+Une seule opération lourde à la fois, jamais en arrière-plan. Le facteur limitant observé est la
+**mémoire virtuelle** de Windows (limite de validation) plus que la RAM : `vmmemWSL` garde en
+cache plusieurs Go (3,5 Go mesurés avant l'étape 3, 1,3 Go après `stop` + `drop_caches`).
+
+**Incident du 18/12/2026, plafond à 6 Go** : pendant un job Gold, Windows a manqué de mémoire
+virtuelle (événement 2004, *Resource-Exhaustion-Detector* ; `vmmemWSL` 3,31 Go) et la VM WSL
+s'est arrêtée, avec tous les conteneurs. Le conteneur Spark n'utilisait que 825 Mio. Correction :
+plafond ramené à **4 Go** et `autoMemoryReclaim=dropCache` (§ 6.2), puis `wsl --shutdown` et
+redémarrage de Docker Desktop. Ensuite, 6 jobs Spark sont passés sans incident. La mémoire
+virtuelle libre restait de 0,8 à 1,7 Go juste après chaque job : la marge reste faible.
 
 ---
 
@@ -305,7 +348,7 @@ Ces commandes permettent de vérifier à nouveau l'environnement. Elles sont en 
 
 | Risque | Description | Mesure prévue |
 |---|---|---|
-| **Pression mémoire sur Windows** | Seulement 1 à 2,6 Go de RAM libre observés sur l'hôte. Une compression mémoire importante est active. | Plafond WSL à 6 Go, Compose Profiles, fermeture des applications non nécessaires |
+| **Pression mémoire sur Windows** | Seulement 1 à 2,6 Go de RAM libre observés sur l'hôte. Une compression mémoire importante est active. | Plafond WSL (6 Go, puis 4 Go depuis l'étape 3, avec `autoMemoryReclaim`), Compose Profiles, fermeture des applications non nécessaires |
 | **Performances sous charge** | Le processeur basse consommation risque de ralentir sous charge prolongée. Docker voit les 12 processeurs logiques, dont 8 cœurs Efficient moins puissants. | Limites `cpus` par service, mesures avec `docker stats` |
 | **Conflits de ports** | Le port 5432 est réservé au PostgreSQL local s'il est démarré. Plusieurs outils (Airflow, Spark UI, etc.) utilisent 8080 par défaut. | Port 5433 pour PostgreSQL PayFlow, un port hôte distinct pour chaque service, vérification de disponibilité avant chaque ajout |
 | **Deux versions de Python** | `python` lance 3.11 tandis que `py` lance 3.13. Risque d'installer des paquets dans le mauvais interpréteur. | Toujours utiliser `py -3.11`, puis travailler exclusivement dans le `.venv` activé |
@@ -326,7 +369,7 @@ Ces commandes permettent de vérifier à nouveau l'environnement. Elles sont en 
 | Port 5433 disponible lors du dernier audit | ✅ |
 | Prérequis système supplémentaire nécessaire pour commencer | **Aucun** |
 
-**Conclusion :** l'environnement local est **prêt pour le démarrage du développement de PayFlow**. La RAM est la principale contrainte. Elle est prise en compte par le plafond WSL de 6 Go, l'usage des Compose Profiles et la définition de limites par service.
+**Conclusion :** l'environnement local est **prêt pour le démarrage du développement de PayFlow**. La RAM est la principale contrainte. Elle est prise en compte par le plafond WSL (6 Go lors de l'audit, 4 Go depuis l'étape 3), l'usage des Compose Profiles et la définition de limites par service.
 
 Les technologies de la stack seront **introduites progressivement**, dans les modules qui en ont besoin. Les **tests sous charge réelle** et l'ajustement des ressources seront réalisés dans ces mêmes modules.
 

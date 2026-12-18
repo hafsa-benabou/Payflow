@@ -329,6 +329,59 @@ services:
       start_interval: 3s
     logging: *default-logging
 
+  # ===========================================================================
+  # SPARK — batch jobs Kafka -> Delta Bronze/Silver/Gold (step 3), on demand
+  # ---------------------------------------------------------------------------
+  # Profile "spark": never started by "docker compose up" (nor by .\pf.ps1 up,
+  # which lists services without profiles). One container per job, removed at
+  # the end:
+  #   docker compose --profile spark run --rm -T --name payflow-spark spark \
+  #     spark-submit --driver-memory 768m /opt/payflow/src/payflow/jobs/bronze_ingest.py
+  # "run" ignores container_name below: the fixed name comes from --name (pf.ps1,
+  # Makefile), so a second simultaneous job fails (Delta on S3: single writer).
+  # Everything (JARs, Python packages) is in the image: "run" downloads nothing.
+  # ===========================================================================
+  spark:
+    build:
+      context: ./docker/spark
+    image: payflow/spark:3.5.10-delta3.3.3
+    container_name: payflow-spark
+    profiles: ["spark"]
+    networks: [payflow-net]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: "no"
+    # Only the 3 secrets Spark needs are passed, interpolated from .env (no
+    # env_file: the PostgreSQL password and the other variables stay out of the
+    # container). MINIO_ROOT_* are mapped to AWS_* by the image entrypoint for
+    # S3A; PAN_HASH_SALT is checked by the jobs. Never copied into a Spark
+    # configuration or a command line.
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER manquant dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD manquant dans .env}
+      PAN_HASH_SALT: ${PAN_HASH_SALT:?PAN_HASH_SALT manquant dans .env}
+      PAYFLOW_KAFKA_BOOTSTRAP: kafka:29092
+      PAYFLOW_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      PAYFLOW_CONFIG_DIR: /opt/payflow/config
+      PAYFLOW_PROOFS_DIR: /opt/payflow/docs/preuves
+    volumes:
+      - ./src:/opt/payflow/src:ro
+      - ./config:/opt/payflow/config:ro
+      - ./tests:/opt/payflow/tests:ro
+      - ./docs/preuves:/opt/payflow/docs/preuves
+    deploy:
+      resources:
+        limits:
+          # Driver heap 768m (local mode: driver = executor) + JVM off-heap
+          # (metaspace, threads, Netty/Parquet buffers) + Python workers.
+          memory: 1536m
+    logging: *default-logging
+
 # -----------------------------------------------------------------------------
 # Réseau dédié : les services se joignent par leur nom (kafka, minio,
 # postgres...) grâce au DNS interne de Docker, isolés des autres projets.
