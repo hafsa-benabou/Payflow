@@ -8,6 +8,14 @@ dédoublonnées, plus une table des rejets) et Gold (agrégats quotidiens). Le *
 Règles métier de référence : [modele_donnees.md](modele_donnees.md) (§ 3 protection, § 5
 anomalies, § 7 couches).
 
+> **Depuis l'étape 4**, `silver_transform` utilise la classification commune
+> (`src/payflow/common/classification.py`). Les rejets vont dans
+> `s3a://quarantine/transactions_rejected` et les doublons, qui sont désormais **écrits**, dans
+> `s3a://quarantine/transactions_duplicates`. Le dédoublonnage passe après les règles.
+> `silver/transactions_rejected` n'est plus écrite : elle est conservée telle quelle. Ce
+> document décrit l'état de l'étape 3. Voir [etape-4-qualite.md](etape-4-qualite.md) § 3 et
+> § 14 c.
+
 ---
 
 ## 1. Architecture

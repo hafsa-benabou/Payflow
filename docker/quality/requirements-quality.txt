@@ -1,0 +1,10 @@
+# PayFlow - quality image (step 4): direct dependencies, pinned.
+# Versions = latest stable releases on PyPI for Python 3.11, checked 2026-12-18
+# (pip index versions) and resolved together (pip install --dry-run, linux
+# cp311 wheels). The transitive versions are frozen in constraints-quality.txt.
+great_expectations==1.25.0   # GX Core 1.x (API 1.x only: get_context, data_sources, ValidationDefinition)
+deltalake==1.7.0             # delta-rs: reads the Delta tables on MinIO without a JVM
+pyarrow==26.0.1              # columnar reads (to_pandas / to_pyarrow_dataset) and the fault drill copy
+pandas==3.1.2                # frames given to GX (computed columns)
+PyYAML==6.0.5                # config/silver_rules.yaml (same version as the Spark image)
+pytest==9.2.0                # tests/quality (same version as the Spark image)

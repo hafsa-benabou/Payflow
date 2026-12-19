@@ -23,6 +23,9 @@ dbt/dbt_packages/
 
 # Great Expectations (rapports régénérables)
 quality/gx/uncommitted/
+# Étape 4 : résultats GX complets de chaque exécution (.\pf.ps1 quality) ;
+# seul le résumé docs/preuves/etape4_gx_summary.json est versionné.
+reports/
 
 # Éditeurs et système
 .vscode/

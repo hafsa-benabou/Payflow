@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-19T00:23:49.408307+00:00",
+  "duration_s": 1.5,
+  "peak_rss_mib": 297,
+  "law": "each Bronze key is in exactly one of silver/transactions, quarantine/transactions_rejected, quarantine/transactions_duplicates",
+  "delta_versions_read": {
+    "bronze.transactions": 7,
+    "silver.transactions": 1,
+    "quarantine.transactions_rejected": 1,
+    "quarantine.transactions_duplicates": 1
+  },
+  "counts": {
+    "bronze.transactions": 67094,
+    "silver.transactions": 65330,
+    "quarantine.transactions_rejected": 1472,
+    "quarantine.transactions_duplicates": 292
+  },
+  "valid_plus_rejected_plus_duplicates": 67094,
+  "result": "OK",
+  "checks": [
+    {
+      "name": "no_null_key[bronze.transactions]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "unique_key[bronze.transactions]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "no_null_key[silver.transactions]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "unique_key[silver.transactions]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "no_null_key[quarantine.transactions_rejected]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "unique_key[quarantine.transactions_rejected]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "no_null_key[quarantine.transactions_duplicates]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "unique_key[quarantine.transactions_duplicates]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "count",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "disjoint[silver.transactions,quarantine.transactions_rejected]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "disjoint[silver.transactions,quarantine.transactions_duplicates]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "disjoint[quarantine.transactions_rejected,quarantine.transactions_duplicates]",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "missing_in_tables",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "unknown_in_bronze",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    },
+    {
+      "name": "duplicate_of_valid",
+      "ok": true,
+      "count": 0,
+      "sample": []
+    }
+  ]
+}

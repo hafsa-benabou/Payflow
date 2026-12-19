@@ -382,6 +382,54 @@ services:
           memory: 1536m
     logging: *default-logging
 
+  # ===========================================================================
+  # QUALITY — Great Expectations + delta-rs (step 4), on demand, no JVM
+  # ---------------------------------------------------------------------------
+  # Profile "quality": never started by "docker compose up". One container per
+  # command, removed at the end (pf.ps1 / Makefile):
+  #   docker compose --profile quality run --rm -T --no-deps --name payflow-quality \
+  #     quality python -m payflow.quality.run
+  # It only READS the lake (MinIO); it writes the proofs (docs/preuves) and the
+  # full GX results (reports/quality, not versioned). Kafka, Schema Registry
+  # and PostgreSQL are not needed: pf.ps1 starts minio only, and --no-deps
+  # keeps "run" from starting the other services.
+  # ===========================================================================
+  quality:
+    build:
+      context: ./docker/quality
+    image: payflow/quality:gx1.25.0-deltalake1.7.0
+    container_name: payflow-quality
+    profiles: ["quality"]
+    networks: [payflow-net]
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    # Only the MinIO credentials, interpolated from .env (no env_file: the
+    # PostgreSQL password and the PAN salt stay out of this container, which
+    # computes no token). Read by settings.s3_storage_options() at call time.
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER manquant dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD manquant dans .env}
+      PAYFLOW_S3_ENDPOINT: http://minio:9000
+      PAYFLOW_CONFIG_DIR: /opt/payflow/config
+      PAYFLOW_PROOFS_DIR: /opt/payflow/docs/preuves
+      PAYFLOW_REPORTS_DIR: /opt/payflow/reports/quality
+      GX_ANALYTICS_ENABLED: "false"
+    volumes:
+      - ./src:/opt/payflow/src:ro
+      - ./config:/opt/payflow/config:ro
+      - ./tests:/opt/payflow/tests:ro
+      - ./docs/preuves:/opt/payflow/docs/preuves
+      - ./reports/quality:/opt/payflow/reports/quality
+    # Hard cap: the quality jobs aim at < 600 MB; 768m leaves a margin and the
+    # kernel kills the job (exit 137) rather than letting it eat the 4 GB VM.
+    # memswap_limit = mem_limit: no swap for this container (a swapping job
+    # would slow the whole VM down instead of failing fast).
+    mem_limit: 768m
+    memswap_limit: 768m
+    logging: *default-logging
+
 # -----------------------------------------------------------------------------
 # Réseau dédié : les services se joignent par leur nom (kafka, minio,
 # postgres...) grâce au DNS interne de Docker, isolés des autres projets.

@@ -1,4 +1,9 @@
-"""Spark session for the container tests: local[1], no Delta, no S3, no Kafka."""
+"""Spark session for the container tests: local[1], no S3, no Kafka.
+
+Delta Lake is available (extensions and JARs come from the image's
+spark-defaults.conf, read when the session starts): the tests that need a Delta
+table write it in their tmp_path, never in MinIO.
+"""
 
 import pytest
 

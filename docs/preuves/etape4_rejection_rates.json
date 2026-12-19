@@ -1,0 +1,157 @@
+{
+  "generated_at": "2026-12-19T00:26:47.476565+00:00",
+  "delta_versions_read": {
+    "bronze.transactions": 7,
+    "silver.transactions": 1,
+    "quarantine.transactions_rejected": 1,
+    "quarantine.transactions_duplicates": 1
+  },
+  "bronze_rows": 67094,
+  "expected_detector": {
+    "NONE": "VALID",
+    "LATE_EVENT": "VALID",
+    "NON_POSITIVE_AMOUNT": "AMOUNT_NOT_POSITIVE",
+    "INVALID_CURRENCY": "CURRENCY_NOT_ALLOWED",
+    "INVALID_COUNTRY": "COUNTRY_NOT_ALLOWED",
+    "MISSING_MERCHANT": "MERCHANT_MISSING",
+    "FUTURE_TIMESTAMP": "EVENT_TIME_IN_FUTURE",
+    "DUPLICATE": "DUPLICATE",
+    "POISON": "DECODE_ERROR"
+  },
+  "matrix": {
+    "FUTURE_TIMESTAMP": {
+      "EVENT_TIME_IN_FUTURE": 301
+    },
+    "NONE": {
+      "VALID": 65054
+    },
+    "NON_POSITIVE_AMOUNT": {
+      "AMOUNT_NOT_POSITIVE": 290
+    },
+    "LATE_EVENT": {
+      "VALID": 276
+    },
+    "MISSING_MERCHANT": {
+      "MERCHANT_MISSING": 281
+    },
+    "DUPLICATE": {
+      "DUPLICATE": 292
+    },
+    "INVALID_CURRENCY": {
+      "CURRENCY_NOT_ALLOWED": 290
+    },
+    "INVALID_COUNTRY": {
+      "COUNTRY_NOT_ALLOWED": 291
+    },
+    "POISON": {
+      "DECODE_ERROR": 19
+    }
+  },
+  "recall": {
+    "NONE": 1.0,
+    "LATE_EVENT": 1.0,
+    "NON_POSITIVE_AMOUNT": 1.0,
+    "INVALID_CURRENCY": 1.0,
+    "INVALID_COUNTRY": 1.0,
+    "MISSING_MERCHANT": 1.0,
+    "FUTURE_TIMESTAMP": 1.0,
+    "DUPLICATE": 1.0,
+    "POISON": 1.0
+  },
+  "precision": {
+    "AMOUNT_NOT_POSITIVE": 1.0,
+    "COUNTRY_NOT_ALLOWED": 1.0,
+    "CURRENCY_NOT_ALLOWED": 1.0,
+    "DECODE_ERROR": 1.0,
+    "DUPLICATE": 1.0,
+    "EVENT_TIME_IN_FUTURE": 1.0,
+    "MERCHANT_MISSING": 1.0,
+    "VALID": 1.0
+  },
+  "false_positives": [],
+  "false_negatives": [],
+  "rates": {
+    "rejection": {
+      "expected_rows": 1472,
+      "measured_rows": 1472,
+      "expected_pct": 2.1939,
+      "measured_pct": 2.1939,
+      "gap_points": 0.0
+    },
+    "duplicate": {
+      "expected_rows": 292,
+      "measured_rows": 292,
+      "expected_pct": 0.4352,
+      "measured_pct": 0.4352,
+      "gap_points": 0.0
+    }
+  },
+  "poison": {
+    "emitted": 19,
+    "in_bronze": 19,
+    "detected": 19
+  },
+  "criteria": [
+    {
+      "name": "recall[NON_POSITIVE_AMOUNT] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[INVALID_CURRENCY] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[INVALID_COUNTRY] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[MISSING_MERCHANT] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[FUTURE_TIMESTAMP] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[POISON] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "recall[DUPLICATE] = 100 %",
+      "value": 1.0,
+      "ok": true
+    },
+    {
+      "name": "false positives = 0",
+      "value": 0,
+      "ok": true
+    },
+    {
+      "name": "|measured - expected| rejection rate <= 0.1 point",
+      "value": 0.0,
+      "ok": true
+    },
+    {
+      "name": "|measured - expected| duplicate rate <= 0.1 point",
+      "value": 0.0,
+      "ok": true
+    },
+    {
+      "name": "poison detected = poison in Bronze",
+      "value": 19,
+      "ok": true
+    },
+    {
+      "name": "poison detected = poison emitted",
+      "value": 19,
+      "ok": true
+    }
+  ],
+  "result": "OK"
+}

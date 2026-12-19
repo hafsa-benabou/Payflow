@@ -277,6 +277,42 @@ plafond ramené à **4 Go** et `autoMemoryReclaim=dropCache` (§ 6.2), puis `wsl
 redémarrage de Docker Desktop. Ensuite, 6 jobs Spark sont passés sans incident. La mémoire
 virtuelle libre restait de 0,8 à 1,7 Go juste après chaque job : la marge reste faible.
 
+### 6.7 Qualité (étape 4)
+
+Le contrôle qualité tourne dans un deuxième service à la demande, le **profil `quality`** :
+Python 3.11, Great Expectations 1.25.0 et delta-rs (`deltalake` 1.7.0), **sans JVM**. Il ne lit
+que MinIO.
+
+| Paramètre | Valeur |
+|---|---|
+| Image | `payflow/quality:gx1.25.0-deltalake1.7.0`, construite par `.\pf.ps1 quality-build` : **1,17 Go**, construction en 3 min 33 s (l'image Spark fait 2,44 Go) |
+| Limite mémoire du conteneur | 768 Mo, **sans swap** (`memswap_limit` = `mem_limit`) ; objectif < 600 Mo |
+| Services nécessaires | MinIO seul (`run --no-deps`) ; Kafka et Schema Registry peuvent rester arrêtés |
+| Pic mémoire mesuré (2026-12-19) | Au pire `quality` (3 tables) : processus **527 Mio**, `docker stats` 435 Mio, `memory.peak` 677 Mio (cache de fichiers compris). Les autres commandes restent sous 600 Mio. Détail : [etape-4-qualite.md](etape-4-qualite.md) § 8 |
+
+**Le contrôle mémoire est maintenant dans `pf.ps1`** (`Assert-MemoryHeadroom`), et dans le
+`Makefile` (`mem-check`). Avant chaque commande lourde (job Spark ou qualité, construction
+d'image), il fait `drop_caches` dans la VM, attend 60 s, puis exige au moins 2 Go de mémoire
+virtuelle Windows libre et au moins 800 Mo de `MemAvailable` dans la VM. Sinon il s'arrête sans
+rien lancer. Il démarre aussi les seuls services nécessaires et arrête PostgreSQL.
+
+**Incident du 18/12/2026 à 20:15, plafond à 4 Go : redémarrage brutal de Windows.** Les
+événements 2004 se sont répétés à 19:38, 19:56 et 20:14 (`vmmemWSL` 2,4 à 2,8 Go, `dwm`
+environ 0,7 Go, Chrome environ 0,55 Go), puis Kernel-Power 41 à 20:15:40. Aucun job ne tournait
+(plateforme au repos, écriture de fichiers seulement).
+
+| Mesure | 20:37 | 21:03 |
+|---|---:|---:|
+| Fichier d'échange (`pagefile.sys`) | 4 096 Mo | 6 154 Mo |
+| Limite de validation | 20 112 Mo | 22 170 Mo |
+| Mémoire virtuelle libre (Docker arrêté) | 940 Mo | 1 178 Mo |
+
+La plateforme **au repos** suffit à épuiser la mémoire virtuelle quand Chrome et VS Code sont
+ouverts. C'est la limite de validation qui manque selon les événements 2004, pas la RAM. Elle
+a grandi avec le fichier d'échange entre les deux mesures. Docker Desktop ne doit être relancé
+qu'au-dessus du seuil des opérations lourdes. Après un arrêt brutal, lancer `.\pf.ps1 check`
+puis `.\pf.ps1 lake` avant tout job.
+
 ---
 
 ## 7. Commandes de vérification
@@ -348,7 +384,7 @@ Ces commandes permettent de vérifier à nouveau l'environnement. Elles sont en 
 
 | Risque | Description | Mesure prévue |
 |---|---|---|
-| **Pression mémoire sur Windows** | Seulement 1 à 2,6 Go de RAM libre observés sur l'hôte. Une compression mémoire importante est active. | Plafond WSL (6 Go, puis 4 Go depuis l'étape 3, avec `autoMemoryReclaim`), Compose Profiles, fermeture des applications non nécessaires |
+| **Pression mémoire sur Windows** | Seulement 1 à 2,6 Go de RAM libre observés sur l'hôte. Une compression mémoire importante est active. La mémoire virtuelle (limite de validation) s'épuise avant la RAM : arrêt de la VM WSL à l'étape 3, redémarrage brutal de Windows à l'étape 4 (§ 6.7). | Plafond WSL (6 Go, puis 4 Go depuis l'étape 3, avec `autoMemoryReclaim`), Compose Profiles, contrôle mémoire automatique de `pf.ps1` avant chaque job, fermeture des applications non nécessaires |
 | **Performances sous charge** | Le processeur basse consommation risque de ralentir sous charge prolongée. Docker voit les 12 processeurs logiques, dont 8 cœurs Efficient moins puissants. | Limites `cpus` par service, mesures avec `docker stats` |
 | **Conflits de ports** | Le port 5432 est réservé au PostgreSQL local s'il est démarré. Plusieurs outils (Airflow, Spark UI, etc.) utilisent 8080 par défaut. | Port 5433 pour PostgreSQL PayFlow, un port hôte distinct pour chaque service, vérification de disponibilité avant chaque ajout |
 | **Deux versions de Python** | `python` lance 3.11 tandis que `py` lance 3.13. Risque d'installer des paquets dans le mauvais interpréteur. | Toujours utiliser `py -3.11`, puis travailler exclusivement dans le `.venv` activé |

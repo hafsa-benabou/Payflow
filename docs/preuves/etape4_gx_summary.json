@@ -1,0 +1,883 @@
+{
+  "generated_at": "2026-12-19T00:25:12.016760+00:00",
+  "duration_s": 11.6,
+  "peak_rss_mib": 527,
+  "tools": {
+    "great_expectations": "1.25.0",
+    "deltalake": "1.7.0"
+  },
+  "rules_file": "config/silver_rules.yaml",
+  "delta_versions_validated": {
+    "bronze.transactions": 7,
+    "silver.transactions": 1,
+    "quarantine.transactions_rejected": 1,
+    "quarantine.transactions_duplicates": 1
+  },
+  "rows_validated": {
+    "silver.transactions": 65330,
+    "quarantine.transactions_rejected": 1472,
+    "quarantine.transactions_duplicates": 292
+  },
+  "result": "OK",
+  "expectations": 107,
+  "failed": [],
+  "blocking": [],
+  "checks": [
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[transaction_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.unique[transaction_id]",
+      "type": "expect_column_values_to_be_unique",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[transaction_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[bronze_record_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[bronze_record_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[event_time]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[event_date]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[kafka_timestamp]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[ingestion_timestamp]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[customer_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[customer_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[merchant_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.merchant_not_blank",
+      "type": "expect_column_values_to_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[merchant_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[pan_masked]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.pan_masked_format",
+      "type": "expect_column_values_to_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[pan_masked]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[pan_token]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[pan_token]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[amount]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[currency]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.in_set[currency]",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[currency]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[country]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.in_set[country]",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[country]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[channel]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.in_set[channel]",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[channel]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.not_null[status]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.in_set[status]",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[status]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.unique[bronze_key]",
+      "type": "expect_compound_columns_to_be_unique",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.row_count",
+      "type": "expect_table_row_count_to_be_between",
+      "severity": "warning",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.amount_range",
+      "type": "expect_column_values_to_be_between",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.future_delta_s",
+      "type": "expect_column_values_to_be_between",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.decode_status_ok",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[mcc]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[city]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[device_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[fraud_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "silver_transactions",
+      "name": "silver.no_clear_pan[anomaly_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.not_null[bronze_record_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.unique[bronze_record_id]",
+      "type": "expect_column_values_to_be_unique",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[bronze_record_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.not_null[kafka_topic]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[kafka_topic]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.not_null[kafka_partition]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.not_null[kafka_offset]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.reasons_len",
+      "type": "expect_column_values_to_be_between",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.decode_consistent",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.rejection_stage",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[rejection_stage]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.pan_masked_format",
+      "type": "expect_column_values_to_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[pan_masked]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[kafka_key]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[decode_status]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[decode_error]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[raw_value_sha256]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[transaction_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[customer_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[pan_token]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[merchant_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[mcc]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[channel]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[city]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[country]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[amount_raw]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[currency]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[status]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[device_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[fraud_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[anomaly_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[run_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.no_clear_pan[reasons_text]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_rejected",
+      "name": "quarantine_rejected.reason_in_codes",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.not_null[bronze_record_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.unique[bronze_record_id]",
+      "type": "expect_column_values_to_be_unique",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[bronze_record_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.not_null[transaction_id]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[transaction_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.not_null[duplicate_of]",
+      "type": "expect_column_values_to_not_be_null",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[duplicate_of]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.reason",
+      "type": "expect_column_values_to_be_in_set",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[reason]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.pan_masked_format",
+      "type": "expect_column_values_to_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[pan_masked]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[kafka_topic]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[kafka_key]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[decode_status]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[decode_error]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[raw_value_sha256]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[customer_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[pan_token]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[merchant_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[mcc]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[channel]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[city]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[country]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[amount_raw]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[currency]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[status]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[device_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[fraud_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[anomaly_type_injected]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[rejection_stage]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    },
+    {
+      "suite": "quarantine_duplicates",
+      "name": "quarantine_duplicates.no_clear_pan[run_id]",
+      "type": "expect_column_values_to_not_match_regex",
+      "severity": "critical",
+      "success": true,
+      "exceptions": 0
+    }
+  ]
+}

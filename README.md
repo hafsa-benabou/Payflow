@@ -44,7 +44,7 @@ flowchart LR
 | 0 | Cadrage métier, modèle de données, structure du dépôt | ✅ |
 | 1 | Docker Compose : Kafka (KRaft), Schema Registry, MinIO, PostgreSQL | ✅ |
 | 2 | Générateur de transactions + ingestion Kafka/Avro | ✅ |
-| 3 | Spark Structured Streaming → Delta Bronze/Silver/Gold, masquage PAN | ⏳ |
+| 3 | Spark Structured Streaming → Delta Bronze/Silver/Gold, masquage PAN | ✅ |
 | 4 | Great Expectations, quarantaine, pytest | ⏳ |
 | 5 | Moteur de fraude en streaming | ⏳ |
 | 6 | PostgreSQL + dbt + dashboard | ⏳ |
@@ -59,7 +59,8 @@ flowchart LR
 | `schemas/` | Schémas Avro versionnés des messages Kafka (`examples/` : contre-exemple incompatible) |
 | `generator/` | Générateur de transactions et du fichier de règlement |
 | `streaming/` | Jobs Spark : Bronze, Silver, Gold |
-| `quality/` | Suites Great Expectations |
+| `src/payflow/` | Code des jobs : `common/` (réglages, PAN, classification), `jobs/` (Spark), `quality/` (Great Expectations, delta-rs) |
+| `docker/` | Images construites localement : `spark/` (étape 3), `quality/` (étape 4) |
 | `fraud/` | Moteur de règles de fraude |
 | `dags/` | DAG Airflow |
 | `dbt/` | Projet dbt (staging, marts, tests) |
@@ -209,3 +210,33 @@ il n'arrête pas la lecture.
 Aucun échec de livraison (`acks=all`, producteur idempotent). La latence va de l'envoi à
 l'acquittement du broker. Détails et difficultés rencontrées :
 [docs/APPRENTISSAGE.md](docs/APPRENTISSAGE.md).
+
+## Étape 4 — Qualité et quarantaine
+
+Chaque ligne Bronze finit dans **exactement une** table : `silver/transactions` (valide),
+`quarantine/transactions_rejected` (règle en échec ou message illisible, avec ses raisons) ou
+`quarantine/transactions_duplicates` (2ᵉ réception d'une transaction, avec `duplicate_of`). Des
+suites **Great Expectations** (GX Core 1.x) contrôlent ensuite Silver et la quarantaine, dans
+un conteneur Python léger qui lit le lac avec **delta-rs** (sans JVM, 768 Mo au plus). Une
+expectation critique en échec bloque le pipeline avant Gold. Les paramètres viennent de
+`config/silver_rules.yaml`, la même source que les règles Silver.
+
+```powershell
+.\pf.ps1 quality-build                   # image qualité (GX 1.25.0, deltalake 1.7.0), versions vérifiées
+.\pf.ps1 silver                          # Silver + quarantaine (MERGE insert-only, rejouable)
+.\pf.ps1 reconcile                       # Bronze = valides + rejets + doublons, clés disjointes
+.\pf.ps1 quality                         # suites GX : code 1 si une expectation critique échoue
+.\pf.ps1 quality-rates -PoisonEmitted 19 # matrice de confusion, rappel, faux positifs, taux
+.\pf.ps1 quality-fault                   # panne provoquée sur une copie locale : code 1 attendu
+.\pf.ps1 quality-test                    # tests pytest de la qualité (conteneur)
+.\pf.ps1 pipeline                        # bronze -> silver -> quality (porte) -> gold
+```
+
+Avant chaque commande lourde, `pf.ps1` vide le cache de la VM Docker et mesure la mémoire. Il
+faut au moins 2 Go de mémoire virtuelle Windows libre et 800 Mo disponibles dans la VM, sinon
+rien n'est lancé. pf.ps1 démarre aussi les seuls services utiles : MinIO suffit pour la qualité.
+
+Preuves : `docs/preuves/etape4_conservation.json`, `etape4_gx_summary.json`,
+`etape4_rejection_rates.md` et `etape4_verify_no_pan.txt`. Les résultats GX complets vont dans
+`reports/quality/`, non versionné. Détails, schémas, expectations et sévérités :
+[docs/etape-4-qualite.md](docs/etape-4-qualite.md).

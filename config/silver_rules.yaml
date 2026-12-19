@@ -1,8 +1,12 @@
 # =============================================================================
-# PayFlow - Silver validation rules (step 3)
+# PayFlow - Silver validation rules (step 3) and quality parameters (step 4)
 # -----------------------------------------------------------------------------
-# Read by src/payflow/jobs/silver_transform.py. The rules only look at the DATA,
-# never at the *_injected labels (labels are only used to measure the rules).
+# Single source of truth, read by:
+#   - src/payflow/common/classification.py (Silver rules, Spark: silver_transform
+#     and quarantine_backfill);
+#   - src/payflow/quality/ (Great Expectations suites, quality container).
+# The rules only look at the DATA, never at the *_injected labels (labels are
+# only used to measure the rules).
 #
 # Reference time = kafka_timestamp: the time the message reached Kafka (Kafka
 # CreateTime, set by the producer when it sends the event). It is NOT the Bronze
@@ -29,3 +33,33 @@ allowed_values:
   country: [MA, FR, ES, BE, GB, US, AE]
   channel: [POS, ECOM, ATM]
   status: [APPROVED, DECLINED]
+
+# Lower bound of the amount. Silver rejects AMOUNT_NOT_POSITIVE when the amount is
+# null, not a number, or <= min_exclusive; Great Expectations checks that every
+# Silver amount is strictly greater (strict_min).
+amount:
+  min_exclusive: 0
+
+# Every reason a row of quarantine/transactions_rejected may carry. The Silver
+# job refuses to start if the reasons its code can produce differ from this list
+# (and tests/test_silver_config.py fails), so the GX suite never accepts an
+# unknown reason nor misses a new one.
+rejection_codes:
+  - AMOUNT_NOT_POSITIVE
+  - CURRENCY_NOT_ALLOWED
+  - COUNTRY_NOT_ALLOWED
+  - CHANNEL_NOT_ALLOWED
+  - STATUS_NOT_ALLOWED
+  - MERCHANT_MISSING
+  - EVENT_TIME_IN_FUTURE
+  - DECODE_ERROR
+
+# Great Expectations only (step 4): checked on Silver, NOT a Silver rejection rule.
+quality:
+  # Plausibility ceiling of ONE card payment, whatever the currency: a Silver
+  # amount above it fails the critical expectation and blocks Gold, for a human
+  # review (it is not quarantined automatically). Chosen far above the largest
+  # amount the generator can produce (fraud AMOUNT_OUTLIER = mean + 10 sigma of
+  # the richest profile; measured maximum: docs/etape-4-qualite.md) and far below
+  # the capacity of decimal(12,2) (10^10).
+  amount_max: 1000000.00
