@@ -13,10 +13,11 @@ any other path (/tmp/... of the fault drill) is a local Delta table.
 
 from __future__ import annotations
 
+import os
 import resource
 import sys
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, NoReturn
 
 from payflow.common import settings
 
@@ -118,3 +119,52 @@ def log_peak(job: str) -> float:
     print(f"{job}: peak memory of the process (getrusage ru_maxrss): {peak:.0f} MiB", flush=True)
     sys.stdout.flush()
     return peak
+
+
+def exit_process(code: int) -> NoReturn:
+    """End a quality command WITHOUT the shutdown of the Python interpreter: flush
+    the console, then os._exit(code).
+
+    Called only from the `if __name__ == "__main__":` block of probe, run,
+    conservation, rates and fault_drill (`python -m payflow.quality.<module>`, as
+    pf.ps1 and the Makefile run them). pytest never gets there: no test runs a
+    module as __main__, and tests/quality/test_quality_exit.py calls this function
+    in a child process only.
+
+    Why: on 2026-12-19 quality-probe ended 2 times out of 3 with code 139 and
+    "terminate called without an active exception" AFTER main() had returned and
+    printed "RESULT: OK", i.e. during the interpreter shutdown; reading tables to
+    their end instead of head() did not help. Probable cause (not proven): a native
+    Arrow thread, which calls the Python file system of delta-rs
+    (pyarrow.fs.PyFileSystem) and so takes the GIL, asks for it while Python 3.11
+    is finalizing; Python ends such a thread with pthread_exit, and its unwinding
+    through a noexcept C++ frame calls std::terminate. os._exit ends the process at
+    once: no finalization, so no thread can be caught in it.
+
+    What is skipped, and why it is safe (checked on the image on 2026-12-19):
+    - every output is complete before this call: reports and proofs are written by
+      Path.write_text (file closed on return), the console is flushed below;
+    - logging.shutdown, the only atexit hook that can still write something (log
+      handlers), is called below;
+    - the other hooks only release what the end of the process releases anyway:
+      weakref finalizers (temporary files, in a --rm container), joins of
+      concurrent.futures / multiprocessing workers (main() is over, the work is
+      done), pyarrow's S3 finalizer (pyarrow's own S3 client, unused: delta-rs has
+      its own), certifi's temporary cacert.pem (zipped installs only), tqdm's
+      monitor thread (progress bars are disabled). deltalake registers one only
+      after deltalake.init_tracing(), never called here.
+    test_quality_exit.py fails if a run registers any other hook.
+
+    Limit: an exception that escapes main() still goes through the normal shutdown
+    (traceback, then code 1, or 139 if the crash happens there).
+    """
+    if "logging" in sys.modules:
+        import logging
+
+        logging.shutdown()  # what its atexit hook would do: flush and close the log handlers
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()  # a pipe (docker run -T) is block-buffered: os._exit would drop the rest
+        except (OSError, ValueError):  # broken pipe or closed stream: nothing more can be written
+            pass
+    os._exit(int(code))

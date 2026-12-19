@@ -19,8 +19,9 @@ comptés mais **écrits nulle part**. 65 330 + 1 472 + 292 = 67 094.
 
 > **État de ce document** : les choix, les schémas et les expectations sont définitifs. Les
 > mesures viennent de la séquence d'exécution du **2026-12-19** (§ 12), lancée après la reprise
-> qui a suivi l'incident du § 13. Toutes les étapes de la séquence ont réussi. Reste ouvert :
-> le code 139 intermittent de `quality-probe` à la fin de l'interpréteur (§ 13, § 14 l).
+> qui a suivi l'incident du § 13. Toutes les étapes de la séquence ont réussi. Le code 139
+> intermittent de `quality-probe` à la fin de l'interpréteur est **contourné** depuis par
+> `lake_io.exit_process` : 6 passages sur le lac, aucun code 139 (§ 13, § 14 l).
 
 ---
 
@@ -387,7 +388,17 @@ Mesuré le 2026-12-19, conteneur qualité limité à 768 Mio, objectif < 600 Mo.
 | `quality-test` | 0 | 1 min 36 s | 28,3 s (pytest) | — | 198 Mio | 373 Mio |
 | `quality-probe` (2ᵉ passage, hors séquence) | **139** | 1 min 58 s | 1,3 s | 422 Mio | 320 Mio | 500 Mio |
 | `quality-test` (après le correctif k) | 0 | 1 min 39 s | 28,9 s (pytest) | — | 198 Mio | 373 Mio |
-| `quality-probe` (après le correctif l) | **139** | 1 min 51 s | 1,5 s | 365 Mio | 282 Mio | 443 Mio |
+| `quality-probe` (après le 1ᵉʳ correctif l) | **139** | 1 min 51 s | 1,5 s | 365 Mio | 282 Mio | 443 Mio |
+| `quality-test` (avec `exit_process`, 60 tests) | 0 | 1 min 44 s | 35,7 s (pytest) | — | 253 Mio | 515 Mio |
+| `quality-probe` × 3 (avec `exit_process`) | 0, 0, 0 | 1 min 10 s chacun | 1,3 à 1,5 s | 352 à 362 Mio | 14 à 267 Mio (échantillons) | 187 Mio (lu une seule fois sur 3) |
+| `quality-fault` (avec `exit_process`) | 1 (attendu) | 1 min 19 s | — | 475 Mio | 350 Mio | 566 Mio |
+| `quality` (avec `exit_process`) | 0 | 1 min 21 s | 12,2 s | 519 Mio | 433 Mio | 673 Mio |
+| `reconcile` (avec `exit_process`) | 0 | 1 min 13 s | 2,3 s | 292 Mio | 42 Mio | 134 Mio |
+
+Avec `exit_process`, le conteneur s'arrête dès la fin du script. L'échantillonneur, qui lit
+toutes les quelques secondes, a donc souvent manqué la fin : les valeurs `docker stats` et
+`memory.peak` des commandes courtes sont des bornes basses. Le pic du processus
+(`getrusage`), lui, est exact.
 
 « — » : valeur non relevée (aucun échantillon pendant un script trop court, ou mesure non
 affichée par ce module).
@@ -397,7 +408,8 @@ les trois tables). Le **cgroup** atteint 677 Mio pour `quality`, au-delà de 600
 limite de 768 Mio. La différence est du cache de fichiers, que le noyau peut récupérer. Le code
 137 (OOM) n'est jamais apparu. Pour comparaison, les jobs Spark de la séquence montent de
 1 015 à 1 403 Mio en `memory.peak` (limite 1,5 Go ; détail au § 12). Le code 139 du
-2ᵉ et du 3ᵉ passage de la sonde est analysé au § 13.
+2ᵉ et du 3ᵉ passage de la sonde est analysé au § 13. Il a disparu avec `exit_process`
+(§ 14 l).
 
 ---
 
@@ -425,7 +437,8 @@ les tables Gold gardent leur dernier contenu validé.
 `.\pf.ps1 quality-fault` :
 1. lit les 500 premières lignes de Silver (toutes les colonnes), après une lecture complète de
    la table (`lake_io.read_first_rows`, § 14 l). Le résultat ci-dessous a été obtenu avec
-   l'ancienne lecture, `head(500)` ;
+   l'ancienne lecture, `head(500)`. Il est identique avec la nouvelle (2026-12-19 à 01:42 :
+   code 1, exactement les deux mêmes expectations, 475 Mio) ;
 2. remplace le montant de la ligne 0 par −12,50 et la ville de la ligne 1 par le numéro de
    test public 4111 1111 1111 1111 ;
 3. écrit cette copie en Delta **local** dans `/tmp/payflow-fault-drill/` du conteneur. MinIO
@@ -466,7 +479,7 @@ Comptes du 2026-12-19 :
 
 | Suite | Commande | Résultat | Avant l'étape 4 |
 |---|---|---|---|
-| Qualité | `.\pf.ps1 quality-test` | **58 passed** en 28,9 s, 0 avertissement (56 et 253 avertissements avant le correctif k) | — (nouvelle) |
+| Qualité | `.\pf.ps1 quality-test` | **60 passed** en 35,7 s, 0 avertissement (avant les correctifs k et l : 56 passed, 253 avertissements) | — (nouvelle) |
 | Spark | `.\pf.ps1 spark-test` | **97 passed** en 72,2 s | 72 |
 | Hôte | `.\.venv\Scripts\python -m pytest -q` | **78 passed** en 17,1 s | 73 |
 
@@ -479,7 +492,10 @@ pattern … has match groups »), dus aux groupes capturants du motif anti-PAN. 
 ajoutés avec le correctif. Le premier fixe le **sens** du motif sur des cas limites : 12, 13, 19
 et 20 chiffres, suite collée à une lettre, groupes séparés par des espaces. Il vérifie que
 l'ancien motif et le nouveau donnent le même résultat. Le second fait passer le motif par des
-chaînes Arrow (RE2) et échoue au moindre avertissement.
+chaînes Arrow (RE2) et échoue au moindre avertissement. Le correctif l a ajouté deux autres
+tests (`test_quality_exit.py`), tous deux exécutés dans un sous-processus. L'un vérifie le
+code de sortie et le vidage de la console par `exit_process`. L'autre vérifie que les fonctions
+`atexit` sautées sont toutes connues et sans risque.
 
 ---
 
@@ -575,6 +591,11 @@ Poison : 19 émis (résumé console du producteur), 19 présents dans Bronze, 19
 
 Les rapports GX complets restent dans `reports/quality/`, qui n'est pas versionné.
 
+`etape4_gx_summary.json` et `etape4_conservation.json` ont été régénérés le 2026-12-19 à
+01:44 et 01:46, par `quality` et `reconcile` avec les correctifs k et l. Leurs résultats sont
+identiques : mêmes versions Delta (7, 1, 1, 1), mêmes comptes, 107 expectations sans échec,
+15 contrôles OK. Seuls l'horodatage, la durée et le pic mémoire changent.
+
 ---
 
 ## 13. Incidents
@@ -630,7 +651,19 @@ l'arrêt de l'interpréteur Python**, après le retour de `main()`.
     exactement le message `terminate called without an active exception`.
   - La sonde ouvre 11 tables Delta (les 8 du § 1 f et 3 lectures), plus que les autres
     commandes : elle a donc plus de ressources natives à libérer à la fin.
-- Pas de nouvel essai automatique. Correctifs proposés au § 14 l, **non appliqués**.
+- **Contournement appliqué le 2026-12-19** (§ 14 l). Chaque commande qualité se termine par
+  `lake_io.exit_process(code)` : la console est vidée, puis `os._exit(code)` termine le
+  processus **sans la phase d'arrêt de l'interpréteur**, où se produisait le plantage.
+- **Résultat : 6 passages sur le lac, aucun code 139**, entre 01:37 et 01:46.
+  - `quality-probe` 3 fois de suite : code 0 à chaque fois, 352 à 362 Mio pour le processus.
+  - `quality-fault` : code 1, attendu.
+  - `quality` : code 0, 107 expectations, 0 échec.
+  - `reconcile` : code 0, 15 contrôles OK.
+  - Avant le contournement, la sonde plantait 2 fois sur 3. Trois réussites d'affilée par
+    hasard auraient donc une probabilité d'environ 4 % (1/3 × 1/3 × 1/3). C'est un indice
+    fort, pas une preuve.
+- **La cause racine n'est pas supprimée** : elle n'est qu'évitée, en ne passant plus par l'arrêt
+  de l'interpréteur. La correction de fond est le moteur `datafusion` (§ 14 m).
 
 ---
 
@@ -690,38 +723,58 @@ k. **Avertissements pandas dans `quality-test` : corrigé le 2026-12-19.** Le mo
      `(?:^|[^0-9A-Za-z])[0-9]{13,19}(?:[^0-9A-Za-z]|$)`. Le § 5 est à jour.
    - Deux tests ont été ajoutés : le sens du motif sur 14 cas limites, identique à l'ancien
      motif ; et les chaînes Arrow (RE2) sans aucun avertissement.
-   - Résultat : `quality-test` **code 0, 58 passed, 0 avertissement**, au lieu de 56 passed et
-     253 avertissements.
-   - Reste à faire : relancer `quality` sur le lac. Le sens du motif est prouvé par les tests,
-     mais la suite réelle n'a pas été relancée depuis.
+   - Résultat : `quality-test` **code 0, 0 avertissement** (58 passed avec ce correctif, 60 avec
+     ceux du point l), au lieu de 56 passed et 253 avertissements.
+   - Sur le lac, `quality` donne le même résultat avec le nouveau motif : 107 expectations,
+     0 échec, 0 exception sur chaque contrôle `no_clear_pan` (2026-12-19 à 01:44).
 
-l. **Code 139 à la fin de l'interpréteur (incident du § 13) : non résolu.**
-   - **Appliqué le 2026-12-19, sans effet sur le plantage** : les lectures interrompues
-     `to_pyarrow_dataset().head(n)` sont remplacées par `lake_io.read_first_rows`, qui fait
-     une lecture complète (`to_pyarrow_dataset().to_table(columns=…)`) puis garde les `n`
-     premières lignes avec `slice(0, n)`. `probe.py` ne lit plus que 3 colonnes ; `fault_drill.py`
-     lit toutes les colonnes, puisque sa copie doit être une table Silver complète.
-   - Le chemin direct évite aussi l'avertissement de dépréciation de `to_pyarrow_table`. La sonde
-     consomme même moins : 365 Mio au lieu de 422 pour le processus.
-   - Mais elle a de nouveau rendu le code 139 après `RESULT: OK`. `quality-fault` et le
-     2ᵉ passage de la sonde n'ont donc **pas** été lancés avec ce code.
-   - **Correctifs proposés, non appliqués** :
-     1. Recommandé pour tout de suite : terminer chaque module qualité (`probe`, `run`,
-        `conservation`, `rates`, `fault_drill`) par un `sys.stdout.flush()`, puis
-        `os._exit(code)`, regroupés dans une fonction commune.
-        - Cela saute la phase d'arrêt de l'interpréteur, où se produit le plantage. Les sorties
-          sont déjà complètes à ce moment-là : console vidée, fichiers fermés par `with`.
-        - Limite : les fonctions `atexit` ne tournent pas. Il faut vérifier qu'aucune n'est
-          utile (contexte GX éphémère, statistiques GX désactivées).
-     2. Cause racine, à plus long terme : lire avec `engine="datafusion"` (point m).
-   - Puis relancer un à la fois : `quality-probe` (deux fois), `quality-fault` (code 1
-     attendu) et `quality`.
+l. **Code 139 à la fin de l'interpréteur (incident du § 13) : contourné le 2026-12-19.**
+   - **1ᵉʳ correctif, sans effet sur le plantage, mais gardé** : les lectures interrompues
+     `to_pyarrow_dataset().head(n)` sont remplacées par `lake_io.read_first_rows`. Cette
+     fonction fait une lecture complète (`to_pyarrow_dataset().to_table(columns=…)`), puis
+     garde les `n` premières lignes avec `slice(0, n)`.
+     - `probe.py` ne lit plus que 3 colonnes. `fault_drill.py` lit toutes les colonnes, car
+       sa copie doit être une table Silver complète.
+     - Le chemin direct évite aussi l'avertissement de dépréciation de `to_pyarrow_table`.
+     - La sonde consomme moins : 352 à 365 Mio pour le processus, au lieu de 422.
+       `quality-fault` reste à 475 Mio, contre 473.
+     - Malgré cela, la sonde a de nouveau planté (code 139).
+   - **2ᵉ correctif, appliqué** : `lake_io.exit_process(code)`, une seule fonction appelée dans
+     le bloc `if __name__ == "__main__":` de `probe`, `run`, `conservation`, `rates` et
+     `fault_drill`. Elle appelle `logging.shutdown()`, vide stdout et stderr, puis
+     `os._exit(code)`. L'interpréteur ne passe plus par sa phase d'arrêt, où se produisait le
+     plantage.
+   - **Fonctions `atexit` sautées, vérifiées** : recherche dans le code des bibliothèques de
+     l'image et de Python, puis `tests/quality/test_quality_exit.py`. Ce test exécute dans un
+     sous-processus ce que font les commandes, sans MinIO : import des 5 modules, une suite
+     GX, l'écriture et la lecture d'une table Delta locale.
+     - Il relève chaque fonction enregistrée et échoue sur toute fonction absente d'une liste
+       justifiée. La seule qui écrit encore, `logging.shutdown`, est appelée par
+       `exit_process`.
+     - Les autres ne libèrent que ce que la fin du processus libère de toute façon :
+       finaliseurs `weakref`, attente des threads `concurrent.futures`, client S3 propre à
+       pyarrow (`pyarrow._s3fs.ensure_s3_finalized`, inutilisé : delta-rs a le sien), fichier
+       temporaire de certifi, thread de tqdm.
+     - Un second test vérifie le code de sortie et le vidage de la console, toujours dans un
+       sous-processus.
+   - **pytest n'est pas concerné** : aucun test ne lance un module comme `__main__`, et les deux
+     tests n'appellent `exit_process` que dans un sous-processus. `quality-test` : **60 passed**.
+   - **Résultat : 6 passages sur le lac après le correctif, aucun code 139** : `quality-probe`
+     3 sur 3 (code 0), `quality-fault` (code 1, attendu), `quality` (code 0) et `reconcile`
+     (code 0). Avant, la sonde plantait 2 fois sur 3.
+   - **Limite** : une exception qui sort de `main()` passe encore par l'arrêt normal
+     (traceback, code 1, ou 139 si le plantage survient à ce moment). Le code reste non nul
+     dans tous les cas, donc le pipeline s'arrête quand même avant Gold.
+   - La cause racine est **évitée, pas supprimée** : le moteur `datafusion` (point m) reste
+     l'amélioration à prévoir.
 
-m. **Moteur de lecture « pyarrow » de deltalake déprécié.** `to_pandas()` et
-   `to_pyarrow_table()` émettent un `DeprecationWarning` dans deltalake 1.7.0 : l'avertissement
-   est masqué par défaut, car il ne vient pas de `__main__`. La migration conseillée est
-   `engine="datafusion"` : Rust lit directement MinIO, sans système de fichiers Python appelé par
-   les threads C++ d'Arrow, ce qui supprimerait la cause supposée du code 139. Limites
-   annoncées par deltalake : l'ordre des lignes n'est pas garanti, et quelques cas limites
-   diffèrent (NULL, projections en double). Il faudra relancer toutes les commandes qualité et
-   leurs tests, puis remesurer la mémoire.
+m. **Amélioration future : moteur de lecture `datafusion`.** Le moteur « pyarrow » de deltalake
+   est déprécié : `to_pandas()` et `to_pyarrow_table()` émettent un `DeprecationWarning` dans
+   deltalake 1.7.0. L'avertissement est masqué par défaut, car il ne vient pas de `__main__`.
+   - La migration conseillée est `engine="datafusion"` : Rust lit directement MinIO, sans
+     système de fichiers Python appelé par les threads C++ d'Arrow. Elle supprimerait la cause
+     supposée du code 139 : on pourrait alors revenir à une fin normale de l'interpréteur, au
+     lieu de `os._exit` (point l).
+   - Limites annoncées par deltalake : l'ordre des lignes n'est pas garanti, et quelques cas
+     limites diffèrent (NULL, projections en double).
+   - Il faudra relancer toutes les commandes qualité et leurs tests, puis remesurer la mémoire.

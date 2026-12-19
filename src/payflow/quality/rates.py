@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -310,4 +309,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Flush, then os._exit (no interpreter shutdown): see lake_io.exit_process
+    # (code 139 during the interpreter shutdown, 2026-12-19).
+    from payflow.quality.lake_io import exit_process
+
+    exit_process(main())

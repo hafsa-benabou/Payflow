@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-19T00:23:49.408307+00:00",
-  "duration_s": 1.5,
-  "peak_rss_mib": 297,
+  "generated_at": "2026-12-19T01:46:02.466997+00:00",
+  "duration_s": 2.3,
+  "peak_rss_mib": 292,
   "law": "each Bronze key is in exactly one of silver/transactions, quarantine/transactions_rejected, quarantine/transactions_duplicates",
   "delta_versions_read": {
     "bronze.transactions": 7,

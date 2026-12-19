@@ -19,7 +19,6 @@ are enough. The functions below are pure (unit-tested in tests/quality).
 from __future__ import annotations
 
 import json
-import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -146,4 +145,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Flush, then os._exit (no interpreter shutdown): see lake_io.exit_process
+    # (code 139 during the interpreter shutdown, 2026-12-19).
+    from payflow.quality.lake_io import exit_process
+
+    exit_process(main())

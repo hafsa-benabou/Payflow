@@ -9,7 +9,6 @@ amount range of Silver (to check quality.amount_max of the YAML). Read only.
 
 from __future__ import annotations
 
-import sys
 import time
 
 from payflow.common import settings
@@ -69,4 +68,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Flush, then os._exit (no interpreter shutdown): see lake_io.exit_process
+    # (code 139 during the interpreter shutdown, 2026-12-19).
+    from payflow.quality.lake_io import exit_process
+
+    exit_process(main())

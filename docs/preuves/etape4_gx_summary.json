@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-19T00:25:12.016760+00:00",
-  "duration_s": 11.6,
-  "peak_rss_mib": 527,
+  "generated_at": "2026-12-19T01:44:23.909690+00:00",
+  "duration_s": 12.2,
+  "peak_rss_mib": 519,
   "tools": {
     "great_expectations": "1.25.0",
     "deltalake": "1.7.0"

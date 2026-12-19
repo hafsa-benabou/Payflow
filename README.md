@@ -45,7 +45,7 @@ flowchart LR
 | 1 | Docker Compose : Kafka (KRaft), Schema Registry, MinIO, PostgreSQL | ✅ |
 | 2 | Générateur de transactions + ingestion Kafka/Avro | ✅ |
 | 3 | Spark Structured Streaming → Delta Bronze/Silver/Gold, masquage PAN | ✅ |
-| 4 | Great Expectations, quarantaine, pytest | ⏳ |
+| 4 | Great Expectations, quarantaine, pytest | ✅ |
 | 5 | Moteur de fraude en streaming | ⏳ |
 | 6 | PostgreSQL + dbt + dashboard | ⏳ |
 | 7 | Airflow + rapprochement quotidien | ⏳ |
