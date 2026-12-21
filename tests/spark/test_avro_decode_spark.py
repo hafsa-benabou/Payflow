@@ -104,6 +104,44 @@ def test_schema_ids(decoded):
     assert info.known_ids == [1, 2] and info.unknown_ids == [UNKNOWN_ID]
 
 
+def test_preloaded_schema_ids_give_the_same_result(spark, decoded):
+    """schema_ids given (streaming jobs): no action on the input, same columns, same
+    verdicts as the default mode, which reads the ids from the input."""
+    rows, _ = decoded
+    frame_df = spark.createDataFrame(
+        [(name, bytearray(value)) for name, value in MESSAGES.items()], "name string, value binary")
+    result, info = decode_kafka_values(frame_df, StubRegistry({1: WRITER_V1, 2: READER_V2}), READER_V2,
+                                       schema_ids=[2, 1, 2])
+    preloaded = {r["name"]: r for r in result.select("name", "schema_id", "decode_error", "data").collect()}
+    assert preloaded == rows
+    assert info.known_ids == [1, 2] and info.unknown_ids == []
+
+
+def test_preloaded_schema_ids_unknown_id_and_streaming_input(spark, tmp_path):
+    """An id outside the pre-loaded ones is UNKNOWN_SCHEMA_ID, an id the registry does not
+    know is reported; and the decoding plan is accepted on a STREAMING DataFrame."""
+    frame_df = spark.createDataFrame(
+        [(name, bytearray(value)) for name, value in MESSAGES.items()], "name string, value binary")
+    result, info = decode_kafka_values(frame_df, StubRegistry({1: WRITER_V1}), READER_V2, schema_ids=[1, 5])
+    errors = {r["name"]: r["decode_error"] for r in result.select("name", "decode_error").collect()}
+    assert errors["valid_v1"] is None and errors["valid_v2"] == "UNKNOWN_SCHEMA_ID"
+    assert errors["unknown_schema_id"] == "UNKNOWN_SCHEMA_ID"
+    assert info.known_ids == [1] and info.unknown_ids == [5]
+
+    source = tmp_path / "messages"
+    frame_df.write.parquet(str(source))
+    stream = spark.readStream.schema(frame_df.schema).parquet(str(source))
+    decoded_stream, _ = decode_kafka_values(stream, StubRegistry({1: WRITER_V1, 2: READER_V2}), READER_V2,
+                                            schema_ids=[1, 2])
+    query = (decoded_stream.select("name", "decode_error").writeStream.format("memory")
+             .queryName("decode_preloaded_stream").option("checkpointLocation", str(tmp_path / "checkpoint"))
+             .trigger(availableNow=True).start())
+    query.awaitTermination()
+    streamed = {r["name"]: r["decode_error"] for r in spark.table("decode_preloaded_stream").collect()}
+    assert streamed["valid_v1"] is None and streamed["valid_v2"] is None
+    assert streamed["plain_json"] == "BAD_MAGIC_BYTE" and streamed["truncated_body"] == "AVRO_DECODE_FAILED"
+
+
 def test_permissive_from_avro_returns_a_struct_of_nulls(spark):
     """The trap itself: why decode_kafka_values tests every field, not only data IS NULL."""
     from pyspark.sql.avro.functions import from_avro

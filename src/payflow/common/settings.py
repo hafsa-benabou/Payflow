@@ -103,6 +103,9 @@ CONFIG_DIR = Path(os.environ.get("PAYFLOW_CONFIG_DIR", _REPO_ROOT / "config"))
 PROOFS_DIR = Path(os.environ.get("PAYFLOW_PROOFS_DIR", _REPO_ROOT / "docs" / "preuves"))
 # Full Great Expectations results (regenerated at every run, not versioned).
 REPORTS_DIR = Path(os.environ.get("PAYFLOW_REPORTS_DIR", _REPO_ROOT / "reports" / "quality"))
+# Step 5: alerts of a streaming run extracted from Kafka by fraud-dump (host), read by
+# fraud-eval (quality container, read-only mount). Regenerable, not versioned (data/).
+FRAUD_DATA_DIR = Path(os.environ.get("PAYFLOW_FRAUD_DATA_DIR", _REPO_ROOT / "data" / "fraud"))
 SILVER_RULES_FILE = CONFIG_DIR / "silver_rules.yaml"
 
 

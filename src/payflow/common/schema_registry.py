@@ -57,3 +57,19 @@ class SchemaRegistry:
             raise SchemaRegistryError(f"subject '{subject}' not found: run .\\pf.ps1 register first")
         self._by_id[int(body["id"])] = body["schema"]
         return RegisteredSchema(schema_id=int(body["id"]), version=int(body["version"]), schema=body["schema"])
+
+    def subject_versions(self, subject: str) -> list[RegisteredSchema]:
+        """Every version of a subject, oldest first (GET /subjects/{s}/versions, then
+        each version). Their ids are the writer ids a streaming job pre-loads: it
+        cannot look at its input to find them (decode_kafka_values(schema_ids=...))."""
+        versions = self._get(f"/subjects/{subject}/versions")
+        if versions is None:
+            raise SchemaRegistryError(f"subject '{subject}' not found: run .\\pf.ps1 register first")
+        found = []
+        for version in sorted(int(v) for v in versions):
+            body = self._get(f"/subjects/{subject}/versions/{version}")
+            if body is None:  # deleted between the two calls
+                raise SchemaRegistryError(f"subject '{subject}' version {version} disappeared while reading it")
+            self._by_id[int(body["id"])] = body["schema"]
+            found.append(RegisteredSchema(schema_id=int(body["id"]), version=int(body["version"]), schema=body["schema"]))
+        return found

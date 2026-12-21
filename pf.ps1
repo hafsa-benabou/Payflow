@@ -7,7 +7,8 @@
     topics, register, pour Spark (étape 3) : spark-build, bronze, silver, gold,
     pipeline, verify-pan, lake, spark-test, et pour la qualité (étape 4) :
     quality-build, quality, quality-test, quality-rates, reconcile,
-    quarantine-backfill, quality-fault, quality-probe.
+    quarantine-backfill, quality-fault, quality-probe, et pour la fraude (étape 5) :
+    fraud-schema, fraud-sim, fraud-stream, fraud-live, fraud-dump, fraud-eval, fraud-fault.
     Chaque commande lourde (job Spark ou qualité, construction d'image) passe
     d'abord par le contrôle mémoire (Assert-MemoryHeadroom).
     Les commandes s'exécutent toujours depuis la racine du dépôt, quel que soit
@@ -38,7 +39,19 @@ param(
 
     # "quality-rates" : nombre de messages poison émis, lu dans le résumé console
     # du producteur (non persisté). -1 = inconnu : le critère est "non vérifiable".
-    [int]$PoisonEmitted = -1
+    [int]$PoisonEmitted = -1,
+
+    # "fraud-stream" : identifiant d'un rejeu inachevé à reprendre (replay-AAAAMMJJTHHMMSSZ) ;
+    # absent = nouveau rejeu, depuis le début du topic.
+    # "fraud-dump", "fraud-eval", "fraud-fault" : le run extrait ou évalué (obligatoire).
+    [string]$RunId,
+
+    # "fraud-live" : arrêt propre au bout de ce nombre de secondes (0 = jusqu'à Ctrl+C).
+    [int]$Duration = 0,
+
+    # "fraud-eval", "fraud-fault" : total d'alertes du résumé de fraud-stream (ligne "alerts"),
+    # lu dans la console du job (non persisté). -1 = non fourni : la commande ne démarre pas.
+    [int]$ExpectedAlerts = -1
 )
 
 # Les échecs de docker sont détectés par leur code retour ($LASTEXITCODE).
@@ -60,7 +73,11 @@ $VenvPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 # Spark (step 3): image built by "spark-build", jobs mounted from ./src.
 # The driver heap is also set in spark-defaults.conf, but in client mode only the
 # command-line option sizes the JVM that is being started.
-$SparkImage = 'payflow/spark:3.5.10-delta3.3.3'
+$SparkImage = 'payflow/spark:3.5.10-delta3.3.3-py1'
+# Step 5: transitive Python versions of the Spark image, resolved IN the previous image
+# (same Linux and Python 3.10 as the target) by "spark-constraints".
+$SparkConstraintsBaseImage = 'payflow/spark:3.5.10-delta3.3.3'
+$SparkConstraints = Join-Path $PSScriptRoot 'docker\spark\constraints-spark.txt'
 $SparkDriverMemory = '768m'
 $SparkJobsDir = '/opt/payflow/src/payflow/jobs'
 
@@ -91,6 +108,8 @@ $JobServices = @{
     'lake_status'                 = $MinioServices
     'quarantine_backfill'         = $MinioServices
     'bronze_repair_decode_status' = $MinioServices
+    # Step 5: Kafka -> Kafka, no lake (MinIO may stay stopped).
+    'fraud_stream'                = @('kafka', 'schema-registry')
 }
 
 # Code retour final du script (modifié en cas d'échec ou d'annulation).
@@ -121,7 +140,9 @@ Usage : .\pf.ps1 <commande> [service]
   register          Compatibilité BACKWARD + enregistrement du schéma Avro v1 (nécessite .venv)
 
 Spark / Delta Lake (étape 3, profil "spark" : un conteneur par job, supprimé à la fin)
-  spark-build       Construit l'image Spark (JAR et paquets Python inclus) et affiche sa taille
+  spark-build       Construit l'image Spark (JAR et paquets Python inclus), affiche sa taille et
+                    compare pip freeze à docker/spark/constraints-spark.txt
+  spark-constraints Fige les versions Python de l'image Spark (pip dans l'image précédente, Linux)
   bronze            Kafka -> s3a://bronze/transactions (PAN masqué + jeton, jamais en clair)
   silver            Bronze -> s3a://silver/transactions + s3a://quarantine/* (rejets, doublons ; MERGE)
   gold              Silver -> s3a://gold/* (agrégats par jour, réécriture complète)
@@ -139,6 +160,23 @@ Qualité (étape 4, profil "quality" : Great Expectations + delta-rs, sans JVM, 
   reconcile         Loi de conservation : Bronze = Silver + rejets + doublons (code 1 sinon)
   quality-fault     Panne provoquée sur une copie locale d'un échantillon Silver (code 1 attendu)
   quality-probe     Sonde delta-rs : protocole des tables, lecture réelle, types pandas
+
+Fraude (étape 5)
+  fraud-schema      Compatibilité BACKWARD + enregistrement de schemas/fraud_alert_v1.avsc
+                    (sujet fraud-alerts-value, idempotent ; démarre kafka et schema-registry si besoin)
+  fraud-sim         Simulation en mémoire du moteur (générateur, horloge simulée, sans Kafka ni lac)
+                    -> docs/preuves/etape5_outlier_simulation.json (nécessite .venv)
+  fraud-stream      Rejeu du topic transactions par le moteur en streaming -> topic fraud-alerts
+                    (availableNow, nouveau checkpoint ; -RunId replay-... reprend un rejeu inachevé)
+  fraud-live        Moteur en continu sur les nouveaux messages (déclenchement 5 s, checkpoint
+                    fraud-live) ; -Duration <s> pour un arrêt propre, sinon Ctrl+C
+  fraud-dump        Alertes d'un run : topic fraud-alerts -> data/fraud/alerts_<run>.jsonl (hôte, .venv ;
+                    -RunId <run> ; démarre kafka et schema-registry si besoin ; n'écrase jamais un fichier)
+  fraud-eval        Évaluation d'un run (conteneur qualité, MinIO seul) : parité streaming / rejeu hors
+                    ligne et contrôles bloquants (code 1 si l'un échoue) -> docs/preuves/etape5_fraud_metrics.md ;
+                    -RunId <run> -ExpectedAlerts <n> (ligne "alerts" du résumé de fraud-stream)
+  fraud-fault       Panne provoquée sur une copie du fichier d'alertes dans /tmp du conteneur (code 1
+                    attendu) ; mêmes paramètres que fraud-eval
 
 Avant chaque commande lourde : drop_caches dans la VM Docker, pause $MemorySettleSeconds s, puis
 mémoire virtuelle Windows libre >= $MinFreeVirtualMB Mo et MemAvailable WSL >= $MinWslAvailableMB Mo, sinon arrêt.
@@ -274,14 +312,53 @@ function Register-Schema {
     Write-Success "Schéma v1 enregistré."
 }
 
+# Step 5: contract of the alerts on its own subject (TopicNameStrategy: fraud-alerts-value).
+# Light command (no memory gate): starts kafka and schema-registry if they are stopped
+# (announced on the console), never stops anything. Idempotent like Register-Schema.
+function Register-FraudSchema {
+    Assert-Venv
+    Write-Step "Services nécessaires pour 'fraud-schema' : kafka, schema-registry (démarrés s'ils ne tournent pas)"
+    Invoke-Compose @('up', '--detach', '--wait', '--wait-timeout', "$WaitTimeoutSeconds", 'kafka', 'schema-registry') | Out-Host
+    Write-Step "Compatibilité BACKWARD + enregistrement du schéma des alertes (sujet fraud-alerts-value)..."
+    & $VenvPython -m generator.register_schema --subject 'fraud-alerts-value' --set-compatibility --schema 'schemas/fraud_alert_v1.avsc'
+    if ($LASTEXITCODE -ne 0) { throw "Échec de l'enregistrement du schéma des alertes (code retour $LASTEXITCODE)." }
+    Write-Success "Schéma des alertes enregistré (fraud-alerts-value)."
+}
+
+# Step 5: in-memory simulation of the fraud engine (host .venv): the generator with a
+# simulated clock and a small pool, so that cards have a history (AMOUNT_OUTLIER cannot
+# be measured on the lake). No Kafka, no lake, no PAN written; ~5 s.
+function Invoke-FraudSimulation {
+    Assert-Venv
+    Write-Step "Simulation du moteur de fraude en mémoire (générateur, horloge simulée, sans Kafka ni lac)..."
+    $previous = $env:PYTHONPATH
+    # src/ for the payflow package, the repository root for the generator package.
+    $env:PYTHONPATH = "$PSScriptRoot\src;$PSScriptRoot"
+    try {
+        & $VenvPython -m payflow.fraud.simulate
+        $code = $LASTEXITCODE
+    }
+    finally { $env:PYTHONPATH = $previous }
+    if ($code -ne 0) { throw "Simulation en échec (code retour $code)." }
+    Write-Success "Preuve écrite : docs/preuves/etape5_outlier_simulation.json"
+}
+
 # --------------------------------------------------------------------------
 # Heavy commands: required services + memory gate (step 4)
 # --------------------------------------------------------------------------
 # Starts the services the job needs (no-op if they run), stops postgres, and
 # lists the running services the job does not need. Every docker output goes to
 # the console (Out-Host): the callers return an exit code, nothing else.
+# Running services that the job does not need (postgres apart: it is stopped).
+# "docker compose ps --services" prints ONE EMPTY LINE when nothing runs: blank names
+# are dropped, so an empty list prints nothing.
+function Get-UnneededServices([string[]]$Running, [string[]]$Needed) {
+    return @($Running | ForEach-Object { "$_".Trim() } |
+        Where-Object { $_ -ne '' -and $_ -ne 'postgres' -and $Needed -notcontains $_ })
+}
+
 function Use-Services([string]$Job, [string[]]$Needed) {
-    $running = @(docker compose ps --services --status running 2>$null)
+    $running = @(docker compose ps --services --status running 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne '' })
     if ($running -contains 'postgres') {
         Write-Step "Arrêt de postgres pendant '$Job' (aucun job ne l'utilise ; mémoire). Pour le relancer : docker compose start postgres"
         Invoke-Compose @('stop', 'postgres') | Out-Host
@@ -293,7 +370,7 @@ function Use-Services([string]$Job, [string[]]$Needed) {
     else {
         Write-Step "Services nécessaires pour '$Job' : aucun"
     }
-    $optional = @($running | Where-Object { $_ -ne 'postgres' -and $Needed -notcontains $_ })
+    $optional = @(Get-UnneededServices $running $Needed)
     if ($optional.Count -gt 0) {
         Write-Host "    Démarrés mais inutiles pour ce job : $($optional -join ', ') (mémoire : docker compose stop $($optional -join ' '))" -ForegroundColor DarkGray
     }
@@ -355,10 +432,26 @@ function Get-SparkFailureHint([int]$Code) {
 }
 
 # spark-submit of one job of src/payflow/jobs (after the memory gate); returns its exit code.
-function Invoke-SparkSubmit([string]$Job) {
+# $JobArgs: arguments of the job script itself (none for the jobs of steps 3 and 4).
+function Invoke-SparkSubmit([string]$Job, [string[]]$JobArgs = @()) {
     $needed = if ($JobServices.ContainsKey($Job)) { $JobServices[$Job] } else { $KafkaServices }
     Enter-HeavyJob $Job $needed | Out-Host
-    return Invoke-SparkContainer @('spark-submit', '--driver-memory', $SparkDriverMemory, "$SparkJobsDir/$Job.py")
+    return Invoke-SparkContainer (@('spark-submit', '--driver-memory', $SparkDriverMemory, "$SparkJobsDir/$Job.py") + $JobArgs)
+}
+
+# Step 5: streaming fraud engine, Kafka transactions -> Kafka fraud-alerts (one query).
+# replay: whole topic, availableNow, new checkpoint per run (-RunId resumes one);
+# live: new messages, trigger 5 s, checkpoint fraud-live (-Duration s, or Ctrl+C).
+function Invoke-FraudStream([string]$Mode) {
+    $jobArgs = @('--mode', $Mode)
+    if ($RunId) { $jobArgs += @('--run-id', $RunId) }
+    if ($Mode -eq 'live' -and $Duration -gt 0) { $jobArgs += @('--duration-s', "$Duration") }
+    Write-Step "Spark : moteur de fraude en streaming, mode $Mode (transactions -> fraud-alerts)..."
+    $code = Invoke-SparkSubmit 'fraud_stream' $jobArgs
+    if ($code -ne 0) {
+        throw "Le moteur de fraude ($Mode) a échoué (code retour $code).$(Get-SparkFailureHint $code)"
+    }
+    Write-Success "Moteur de fraude ($Mode) terminé."
 }
 
 function Invoke-SparkJob([string]$Job) {
@@ -371,11 +464,43 @@ function Invoke-SparkJob([string]$Job) {
 }
 
 function Build-SparkImage {
+    if (-not (Test-Path -LiteralPath $SparkConstraints)) {
+        throw "docker\spark\constraints-spark.txt absent : lance d'abord .\pf.ps1 spark-constraints."
+    }
     Enter-HeavyJob 'spark-build' @()
     Write-Step "Construction de l'image $SparkImage (téléchargements uniquement pendant la construction)..."
     Invoke-Compose @('--profile', 'spark', 'build', 'spark')
     $size = docker image ls $SparkImage --format '{{.Size}}'
     Write-Success "Image $SparkImage construite (taille : $size)."
+    Test-ImagePins $SparkImage $SparkConstraints 'docker/spark/constraints-spark.txt' 'python3'
+}
+
+# Step 5: freezes every transitive Python version of the Spark image. Runs pip in a
+# throw-away container of the PREVIOUS Spark image (Linux, CPython 3.10.12: the target
+# platform, not the Windows .venv), as root (that image runs as "spark"), with network
+# access (pip downloads the wheels), then "pip freeze". Nothing is kept but the file.
+function Update-SparkConstraints {
+    Enter-HeavyJob 'spark-constraints' @()
+    Write-Step "Résolution des versions dans l'image $SparkConstraintsBaseImage (conteneur jetable)..."
+    $requirements = Join-Path $PSScriptRoot 'docker\spark'
+    # pip 22.0.2 in that image: no --root-user-action (pip >= 22.1); its root warning goes to stderr.
+    $script = 'set -e; python3 -m pip install --quiet --no-cache-dir --disable-pip-version-check ' +
+              '--only-binary=:all: -r /tmp/requirements/requirements-spark.txt >&2; ' +
+              'python3 -m pip freeze --disable-pip-version-check'
+    $frozen = @(docker run --rm -u root -v "${requirements}:/tmp/requirements:ro" --entrypoint sh $SparkConstraintsBaseImage -c $script)
+    if ($LASTEXITCODE -ne 0 -or $frozen.Count -eq 0) { throw "Résolution impossible (code $LASTEXITCODE) : rien n'est écrit." }
+    $header = @(
+        '# PayFlow - Spark image: every Python package installed, frozen.',
+        "# Generated by .\pf.ps1 spark-constraints on $(Get-Date -Format 'yyyy-MM-dd'): pip install -r",
+        "# requirements-spark.txt then pip freeze, in a throw-away container of $SparkConstraintsBaseImage",
+        '# (Linux, CPython 3.10.12, wheels only). A constraint installs nothing by itself: it only',
+        '# forbids another version. spark-build compares the image (pip freeze) with this file.'
+    )
+    $lines = $header + ($frozen | Where-Object { $_ -match '^[A-Za-z0-9]' } | Sort-Object)
+    # UTF-8 without BOM, LF line endings (.gitattributes): read by pip inside the image.
+    [System.IO.File]::WriteAllText($SparkConstraints, (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
+    Write-Success "docker\spark\constraints-spark.txt écrit ($(@($frozen).Count) paquets)."
+    $lines | Out-Host
 }
 
 # Step 4: bronze -> silver -> quality (blocking gate) -> gold. If a critical
@@ -428,8 +553,10 @@ function Invoke-SparkTests {
 # quality job at a time), --no-deps (MinIO is started by Use-Services).
 function Invoke-QualityContainer([string[]]$Arguments) {
     Assert-EnvFile
-    # Bind-mount source of the full GX results (not versioned, .gitignore).
+    # Bind-mount sources: full GX results, and the alerts extracted by fraud-dump (step 5,
+    # mounted read-only). Both are regenerable and not versioned (.gitignore).
     New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'reports\quality') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'data\fraud') | Out-Null
     & docker compose --profile quality run --rm -T --no-deps --name payflow-quality quality @Arguments | Out-Host
     return $LASTEXITCODE
 }
@@ -455,14 +582,19 @@ function ConvertTo-PinTable([string[]]$Lines) {
 }
 
 # Every package installed in the image must be pinned with the same version in
-# constraints-quality.txt, and every pin must be installed (pip, setuptools and
-# wheel of the base image excepted).
+# its constraints file, and every pin must be installed (pip, setuptools and
+# wheel of the base image excepted). Shared by the quality image (step 4) and the
+# Spark image (step 5); $Python: interpreter name inside the image.
 function Test-QualityPins {
-    Write-Step "pip freeze de l'image comparé à docker/quality/constraints-quality.txt..."
-    $frozen = @(docker run --rm --network none $QualityImage python -m pip freeze)
-    if ($LASTEXITCODE -ne 0) { throw "pip freeze impossible dans $QualityImage (code $LASTEXITCODE)." }
+    Test-ImagePins $QualityImage $QualityConstraints 'docker/quality/constraints-quality.txt' 'python'
+}
+
+function Test-ImagePins([string]$Image, [string]$ConstraintsFile, [string]$Label, [string]$Python) {
+    Write-Step "pip freeze de l'image comparé à $Label..."
+    $frozen = @(docker run --rm --network none --entrypoint $Python $Image -m pip freeze --disable-pip-version-check)
+    if ($LASTEXITCODE -ne 0) { throw "pip freeze impossible dans $Image (code $LASTEXITCODE)." }
     $installed = ConvertTo-PinTable $frozen
-    $expected = ConvertTo-PinTable (Get-Content -LiteralPath $QualityConstraints)
+    $expected = ConvertTo-PinTable (Get-Content -LiteralPath $ConstraintsFile)
     $ignored = @('pip', 'setuptools', 'wheel')
     $problems = @()
     foreach ($name in $installed.Keys) {
@@ -534,6 +666,70 @@ function Invoke-QualityFault {
     $script:ExitCode = $code
 }
 
+# --------------------------------------------------------------------------
+# Fraud evaluation (step 5, phase 6)
+# --------------------------------------------------------------------------
+# Alerts of one run, Kafka -> data/fraud/alerts_<run_id>.jsonl. Host .venv, light (no
+# container, no memory gate). Starts kafka and schema-registry if they are stopped
+# (announced on the console), never stops anything, never replaces an extraction.
+function Invoke-FraudDump {
+    Assert-Venv
+    if (-not $RunId) { throw "Indique le run : .\pf.ps1 fraud-dump -RunId replay-AAAAMMJJTHHMMSSZ (ligne 'run' du résumé de fraud-stream)." }
+    Write-Step "Services nécessaires pour 'fraud-dump' : kafka, schema-registry (démarrés s'ils ne tournent pas)"
+    Invoke-Compose @('up', '--detach', '--wait', '--wait-timeout', "$WaitTimeoutSeconds", 'kafka', 'schema-registry') | Out-Host
+    Write-Step "Extraction des alertes du run $RunId (topic fraud-alerts -> data/fraud/)..."
+    $previous = $env:PYTHONPATH
+    # src/ for the payflow package, the repository root for generator.config (host connection settings).
+    $env:PYTHONPATH = "$PSScriptRoot\src;$PSScriptRoot"
+    try {
+        & $VenvPython -m payflow.fraud.dump_alerts --run-id $RunId
+        $code = $LASTEXITCODE
+    }
+    finally { $env:PYTHONPATH = $previous }
+    switch ($code) {
+        0 { Write-Success "Alertes extraites : data/fraud/alerts_$RunId.jsonl (+ .meta.json)." }
+        1 { Write-Failure "Extraction écrite mais incomplète (erreurs de décodage ou messages manquants) : voir ci-dessus." }
+        default { Write-Failure "Extraction impossible (code $code) : rien n'a été écrit." }
+    }
+    $script:ExitCode = $code
+}
+
+function Assert-FraudRunArguments([string]$Name) {
+    if (-not $RunId) { throw "Indique le run : .\pf.ps1 $Name -RunId replay-AAAAMMJJTHHMMSSZ -ExpectedAlerts <n>." }
+    if ($ExpectedAlerts -lt 0) {
+        throw "Indique le total d'alertes du résumé du job (ligne 'alerts' de fraud-stream) : .\pf.ps1 $Name -RunId $RunId -ExpectedAlerts <n>."
+    }
+}
+
+# Evaluation of one run (quality container, MinIO only): exit code 0 OK, 1 a blocking
+# check failed, 2 no evaluation. The script exits with that code.
+function Invoke-FraudEval {
+    Assert-FraudRunArguments 'fraud-eval'
+    Enter-HeavyJob 'fraud-eval' $MinioServices
+    Write-Step "Évaluation du run $RunId : parité streaming / rejeu hors ligne, contrôles bloquants, mesures..."
+    $code = Invoke-QualityContainer @('python', '-m', 'payflow.fraud.evaluate', '--run-id', $RunId, '--expected-alerts', "$ExpectedAlerts")
+    switch ($code) {
+        0 { Write-Success "Évaluation OK : docs/preuves/etape5_fraud_metrics.md, etape5_fraud_metrics.json, etape5_parity.json." }
+        1 { Write-Failure "Au moins un contrôle bloquant en échec : voir ci-dessus." }
+        default { Write-Failure "Évaluation impossible (code $code).$(Get-QualityFailureHint $code)" }
+    }
+    $script:ExitCode = $code
+}
+
+# Expected result: exit code 1 (both faults named, nothing else failing); 2 = drill
+# outcome not as expected. The script exits with that code, like quality-fault.
+function Invoke-FraudFault {
+    Assert-FraudRunArguments 'fraud-fault'
+    Enter-HeavyJob 'fraud-fault' $MinioServices
+    Write-Step "Panne provoquée : copie altérée du fichier d'alertes dans /tmp du conteneur (original en lecture seule)..."
+    $code = Invoke-QualityContainer @('python', '-m', 'payflow.fraud.fault_drill', '--run-id', $RunId, '--expected-alerts', "$ExpectedAlerts")
+    switch ($code) {
+        1 { Write-Success "Panne détectée comme attendu : code 1, l'alerte supprimée et l'alerte modifiée nommées par la parité." }
+        default { Write-Failure "Résultat inattendu de la panne provoquée (code $code, 1 attendu).$(Get-QualityFailureHint $code)" }
+    }
+    $script:ExitCode = $code
+}
+
 function Invoke-QualityTests {
     Enter-HeavyJob 'quality-test' @()
     Write-Step "Tests de la qualité (pytest dans le conteneur qualité, sans lac)..."
@@ -580,6 +776,7 @@ try {
         'topics'  { Assert-Docker; Update-Topics }
         'register' { Assert-Docker; Register-Schema }
         'spark-build' { Assert-Docker; Build-SparkImage }
+        'spark-constraints' { Assert-Docker; Update-SparkConstraints }
         'bronze'      { Assert-Docker; Invoke-SparkJob 'bronze_ingest' }
         'silver'      { Assert-Docker; Invoke-SparkJob 'silver_transform' }
         'gold'        { Assert-Docker; Invoke-SparkJob 'gold_aggregate' }
@@ -595,6 +792,13 @@ try {
         'reconcile'     { Assert-Docker; Invoke-QualityModule 'reconcile' 'conservation' @() "Réconciliation Bronze = Silver + quarantaine (docs/preuves/etape4_conservation.json)..." }
         'quality-fault' { Assert-Docker; Invoke-QualityFault }
         'quality-probe' { Assert-Docker; Invoke-QualityModule 'quality-probe' 'probe' @() "Sonde delta-rs : protocole et lecture réelle des tables..." }
+        'fraud-schema'  { Assert-Docker; Register-FraudSchema }
+        'fraud-sim'     { Invoke-FraudSimulation }
+        'fraud-stream'  { Assert-Docker; Invoke-FraudStream 'replay' }
+        'fraud-live'    { Assert-Docker; Invoke-FraudStream 'live' }
+        'fraud-dump'    { Assert-Docker; Invoke-FraudDump }
+        'fraud-eval'    { Assert-Docker; Invoke-FraudEval }
+        'fraud-fault'   { Assert-Docker; Invoke-FraudFault }
         default {
             Write-Failure "Commande inconnue : '$Command'."
             Write-Host ""

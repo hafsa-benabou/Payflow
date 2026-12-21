@@ -38,8 +38,9 @@ KNOWN_HOOKS = {
 
 # Child script: record every atexit hook (atexit.register and threading's private
 # equivalent, used by concurrent.futures) BEFORE any import, then do what the
-# commands do without MinIO: import the five modules, run a GX suite, write and
-# read a local Delta table through lake_io.
+# commands do without MinIO: import the five modules (and the two fraud commands of
+# step 5 that run in this container), run a GX suite, write and read a local Delta
+# table through lake_io and through the reader of fraud-eval.
 SPY_SCRIPT = r"""
 import atexit, json, sys, tempfile, threading
 
@@ -61,6 +62,7 @@ import pyarrow as pa
 from deltalake import write_deltalake
 from quality_builders import SILVER_TEXT, prepared_silver, silver_rows
 
+from payflow.fraud import evaluate as fraud_evaluate, fault_drill as fraud_fault_drill
 from payflow.quality import conservation, fault_drill, lake_io, probe, rates, run, suites
 from payflow.quality.params import load_params
 
@@ -71,6 +73,7 @@ path = tempfile.mkdtemp(prefix="payflow-exit-test-") + "/table"
 write_deltalake(path, pa.table({"bronze_record_id": ["transactions-0-1", "transactions-0-2"], "city": ["Paris", "Lyon"]}))
 assert len(lake_io.read_table("local", path, ["bronze_record_id", "city"]).frame) == 2
 assert lake_io.read_first_rows(path, 1).num_rows == 1
+assert len(fraud_evaluate.read_rows(path, ["bronze_record_id", "city"])[0]) == 2
 
 print(json.dumps(sorted(set(hooks))))
 # End like the commands do: a normal shutdown after a delta-rs read could hit the

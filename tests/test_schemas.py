@@ -113,3 +113,67 @@ def test_incompatible_schema_cannot_read_v1_data(schemas):
     record = generate("v1", n=1)[0]
     with pytest.raises(SchemaResolutionError):
         schemaless_reader(write_v1(schemas, record), schemas["v1"], schemas["incompatible"])
+
+
+# --- step 5: contract of the fraud alerts (subject fraud-alerts-value) -------------
+ALERT_FILE = SCHEMAS_DIR / "fraud_alert_v1.avsc"
+
+
+def alert_record():
+    from payflow.fraud.alert import make_alert, to_record
+
+    tx = {"transaction_id": str(uuid.uuid4()), "card_token": "ab" * 32, "customer_id": "C004242",
+          "event_time_us": 1_797_465_600_123_456, "kafka_timestamp_us": 1_797_465_600_200_000,
+          "kafka_partition": 2, "kafka_offset": 22_588}
+    return to_record(make_alert(tx, "GEO_IMPOSSIBLE", 1234.5, 500.0), "replay-20261220T120000Z",
+                     1_797_465_700_000_000, "1.0.0")
+
+
+def test_alert_schema_is_documented_and_follows_the_engine():
+    from payflow.fraud.alert import ALERT_FIELDS, RULES
+
+    raw = load(ALERT_FILE)
+    parse_schema(raw)
+    assert (raw["name"], raw["namespace"]) == ("FraudAlert", "ma.payflow.fraud") and raw["doc"].strip()
+    assert tuple(f["name"] for f in raw["fields"]) == ALERT_FIELDS
+    for field in raw["fields"]:
+        assert field.get("doc", "").strip(), f"field {field['name']} has no doc"
+    rule = next(f for f in raw["fields"] if f["name"] == "rule")["type"]
+    assert rule["type"] == "enum" and tuple(rule["symbols"]) == RULES
+
+
+def test_alert_schema_has_no_optional_field():
+    # No ["null", T] union: the Spark columns written with to_avro() must all be
+    # non-nullable, and a consumer never has to guess a missing value.
+    for field in load(ALERT_FILE)["fields"]:
+        assert not isinstance(field["type"], list) and "default" not in field, field["name"]
+
+
+def test_alert_schema_has_no_pan_like_field():
+    from payflow.common.settings import FORBIDDEN_COLUMNS
+
+    names = {f["name"] for f in load(ALERT_FILE)["fields"]}
+    assert not names & FORBIDDEN_COLUMNS
+    assert not any("pan" in name.lower() or "card_number" in name.lower() for name in names)
+
+
+def test_alert_round_trip():
+    schema = parse_schema(load(ALERT_FILE))
+    record = alert_record()
+    assert validate(record, schema, raise_errors=True)
+    buffer = io.BytesIO()
+    schemaless_writer(buffer, schema, record)
+    buffer.seek(0)
+    decoded = schemaless_reader(buffer, schema)
+    # timestamp-micros comes back as an aware datetime, at the microsecond.
+    for name in ("event_time", "source_kafka_timestamp", "detected_at"):
+        assert isinstance(decoded[name], datetime)
+        assert round(decoded[name].timestamp() * 1_000_000) == record[name]
+    assert {k: v for k, v in decoded.items() if not isinstance(v, datetime)} == \
+        {k: v for k, v in record.items() if not isinstance(decoded[k], datetime)}
+
+
+def test_alert_with_an_unknown_rule_is_refused():
+    schema = parse_schema(load(ALERT_FILE))
+    with pytest.raises(ValidationError):
+        validate(dict(alert_record(), rule="NIGHT_SHOPPING"), schema, raise_errors=True)

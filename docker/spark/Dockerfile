@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # =============================================================================
 # PayFlow - Spark image (step 3): Spark 3.5 + Kafka + Avro + Delta Lake + S3A
+# Step 5 (tag ...-py1): + pandas, pyarrow, numpy for applyInPandasWithState, and the
+# /checkpoints mount point of the fraud stream (owned by spark).
 # -----------------------------------------------------------------------------
 # Everything is resolved at BUILD time (JARs in /opt/spark/jars, Python packages):
 # "docker compose run spark ..." never downloads anything.
@@ -40,21 +42,41 @@ RUN set -eu; \
 # --- Python packages -----------------------------------------------------------
 # delta-spark with --no-deps: only the Python API (DeltaTable, MERGE); the image
 # already has PySpark 3.5.10 in /opt/spark/python, a second pyspark must not be
-# installed. The .pth file puts that PySpark and the mounted project code
-# (/opt/payflow/src) on the path of every python3 process (spark-submit, pytest).
+# installed. The other packages (requirements-spark.txt: pytest, PyYAML and, for
+# step 5, pandas/pyarrow/numpy used by applyInPandasWithState) are installed with
+# every transitive version frozen (-c constraints-spark.txt, generated in this
+# image by .\pf.ps1 spark-constraints) and wheels only: a rebuild gives the same set.
+# pip check: the only accepted findings are the two dependencies of delta-spark
+# left out on purpose by --no-deps (pyspark comes from /opt/spark/python, and
+# importlib-metadata is only used by delta's pip helper, never by the jobs).
+# The .pth file puts that PySpark and the mounted project code (/opt/payflow/src)
+# on the path of every python3 process (spark-submit, pytest).
+COPY requirements-spark.txt constraints-spark.txt /tmp/requirements/
 RUN set -eu; \
-    python3 -m pip install --no-cache-dir --disable-pip-version-check --no-deps delta-spark==3.3.3; \
-    python3 -m pip install --no-cache-dir --disable-pip-version-check pytest==9.2.0 PyYAML==6.0.5; \
+    pip_install="python3 -m pip install --no-cache-dir --disable-pip-version-check -c /tmp/requirements/constraints-spark.txt"; \
+    $pip_install --no-deps delta-spark==3.3.3; \
+    $pip_install --only-binary=:all: -r /tmp/requirements/requirements-spark.txt; \
+    python3 -m pip check --disable-pip-version-check > /tmp/pip-check.txt || true; \
+    if grep -v -x -e 'delta-spark 3.3.3 requires importlib-metadata, which is not installed.' \
+                  -e 'delta-spark 3.3.3 requires pyspark, which is not installed.' /tmp/pip-check.txt | grep -q .; then \
+      cat /tmp/pip-check.txt; exit 1; \
+    fi; \
     site_dir="$(python3 -c 'import site; print(site.getsitepackages()[0])')"; \
     py4j_zip="$(ls /opt/spark/python/lib/py4j-*-src.zip)"; \
     printf '%s\n' /opt/spark/python "$py4j_zip" /opt/payflow/src > "$site_dir/payflow.pth"; \
-    python3 -c "import pyspark, delta.tables, yaml, pytest; print('pyspark', pyspark.__version__)"
+    python3 -c "import pyspark, delta.tables, yaml, pytest, pandas, pyarrow, numpy; \
+print('pyspark', pyspark.__version__, '| pandas', pandas.__version__, '| pyarrow', pyarrow.__version__, \
+'| numpy', numpy.__version__)"; \
+    rm -rf /tmp/requirements /tmp/pip-check.txt
 
 # --- Configuration -------------------------------------------------------------
 COPY spark-defaults.conf log4j2.properties /opt/spark/conf/
 COPY --chmod=0755 entrypoint.sh /opt/payflow/bin/entrypoint.sh
+# /checkpoints: mount point of the named volume fraud_checkpoints (step 5). Docker
+# gives a new, empty volume the owner of the image directory: "spark" can write.
 RUN mkdir -p /opt/payflow/src /opt/payflow/config /opt/payflow/tests /opt/payflow/docs/preuves \
-    && chown -R spark:spark /opt/payflow
+             /opt/payflow/schemas /checkpoints \
+    && chown -R spark:spark /opt/payflow /checkpoints
 
 # Tests are mounted read-only: no .pyc files, no pytest cache.
 # The base image does not put $SPARK_HOME/bin on the PATH: "spark-submit" would not

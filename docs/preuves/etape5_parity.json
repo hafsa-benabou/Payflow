@@ -1,0 +1,30 @@
+{
+  "alerts_sha256": "05cb23c8218fa9c7d30fec8de7f406a96803172e8d7469136afac7c2de5c16da",
+  "different": [],
+  "extra": [],
+  "fields_compared": [
+    "alert_id",
+    "transaction_id",
+    "card_token",
+    "customer_id",
+    "rule",
+    "metric_value",
+    "threshold",
+    "event_time",
+    "source_kafka_timestamp",
+    "source_partition",
+    "source_offset"
+  ],
+  "fields_excluded": [
+    "run_id",
+    "detected_at",
+    "engine_version"
+  ],
+  "identical": 589,
+  "missing": [],
+  "offline": 589,
+  "ok": true,
+  "run_id": "replay-20261220T221417Z",
+  "streaming_lines": 589,
+  "streaming_unique": 589
+}

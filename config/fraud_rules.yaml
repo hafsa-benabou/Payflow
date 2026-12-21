@@ -1,0 +1,100 @@
+# =============================================================================
+# PayFlow - fraud rules of the streaming engine (step 5)
+# -----------------------------------------------------------------------------
+# Single source of truth, read by src/payflow/fraud/config.py (validated at load
+# time: the engine refuses to start on a missing key or an impossible value):
+#   - the Spark streaming job (src/payflow/jobs/fraud_stream.py);
+#   - the offline replay and the evaluation (same pure functions, rules.py);
+#   - the host tests (tests/fraud).
+# The rules only look at the DATA, never at the *_injected labels (labels are
+# only used to measure the rules). Docs: docs/etape-5-fraude.md.
+#
+# The FX table and the city coordinates are COPIES of generator/reference_data.py:
+# the generator package is not mounted in the Spark container. The host test
+# tests/fraud/test_fraud_config.py fails if the two drift apart.
+# =============================================================================
+
+# Written in every alert (field engine_version): change it when a rule changes,
+# so that alerts of two engine versions are never mixed up in an evaluation.
+engine_version: "1.0.0"
+
+# VELOCITY (card testing): alert on the current transaction when the card has
+# >= min_count valid transactions with event_time in [t - window, t], BOTH bounds
+# included, current transaction included. Counted in the canonical order
+# (kafka_partition, kafka_offset): a transaction only sees the ones before it.
+# Normal flow: >= 3 min between two payments, so 5 payments span >= 12 min.
+velocity:
+  min_count: 5
+  window_seconds: 600
+
+# AMOUNT_OUTLIER: z = (amount_mad - mean) / std over the PAST valid transactions
+# of the card (current one excluded, Welford, sample std n - 1). Alert if the
+# card has >= min_history past transactions, std > 0 and z > z_threshold
+# (one-sided, strict: z = 3 does not alert). A transaction alerted by this rule
+# does NOT update the profile (a fraud must not widen the profile it is judged by).
+amount_outlier:
+  min_history: 10
+  z_threshold: 3.0
+
+# GEO_IMPOSSIBLE: implied speed between the current card-present payment and the
+# previous one of the card (city centres below, haversine):
+#   speed = distance / max(|t - t_previous|, min_delta_seconds); alert if > max_speed_kmh.
+# |dt| and "position updated only if t >= t_previous": a late event (2-6 h in the
+# past) is compared at its real distance in time and never becomes the position.
+# ECOM payments are ignored and never move the card.
+# update_position_on_alert: does an ALERTED payment become the card's position?
+#   true (original rule, decision of 2026-12-20): the latest card-present payment is
+#        always the position, alerted or not.
+#   false (tried, rejected): the alerted payment is ignored as a position. When the
+#        card really is in the new city afterwards, every payment there is compared
+#        with the old position and alerts until the trip becomes plausible: a cascade.
+# Measured both ways (docs/preuves/etape5_outlier_simulation.json, 21 600 simulated
+# events): true 128/128 detected, 0 false positive; false 123/128, 1 305 alerts of
+# which 1 171 false positives (no fraud) and 11 on another fraud type. On the lake, true gives ~19 false positives "back home after a geo
+# fraud", attributed to producer runs restarted with a fresh state (the generator
+# forbids that return within one process). Details: docs/etape-5-fraude.md.
+geo_impossible:
+  max_speed_kmh: 500.0
+  min_delta_seconds: 1
+  channels: [POS, ATM]
+  update_position_on_alert: true
+
+# Duplicates (same transaction_id, e.g. a producer retry): the card state keeps
+# the last N transaction_ids (FIFO); a transaction already seen is ignored, so
+# the FIRST occurrence in offset order is processed, as in Silver. Measured in
+# step 5 phase 0: the copy is always the very next transaction of the card. The
+# generator copies one of its last 1000 normal events: at a rate >= 0.35 tx/s
+# that is at most 16 transactions of one card (3 min minimum between payments).
+dedup:
+  recent_transaction_ids: 16
+
+# Fixed simulation rates to MAD (docs/modele_donnees.md, section 2.6): the profile
+# of a customer is compared in one currency. The amount itself stays a decimal;
+# only the statistic (mean, std, z) is a float.
+fx_to_mad:
+  MAD: 1.0
+  EUR: 10.8
+  GBP: 12.6
+  USD: 9.3
+  AED: 2.5
+
+# City centres [latitude, longitude] (degrees). Escapes keep the file ASCII:
+# "F\u00e8s" = Fes, "La\u00e2youne" = Laayoune, "Duba\u00ef" = Dubai (accents in the data).
+# City centres, not the merchant coordinates of the message (city +/- 0.03 deg):
+# two payments in the same city are 0 km apart (phase 0: 13 false positives with
+# the merchant coordinates, 0 with the city centres).
+cities:
+  "Casablanca": [33.5731, -7.5898]
+  "Rabat": [34.0209, -6.8416]
+  "Marrakech": [31.6295, -7.9811]
+  "F\u00e8s": [34.0181, -5.0078]
+  "Tanger": [35.7595, -5.8340]
+  "Agadir": [30.4278, -9.5981]
+  "Oujda": [34.6814, -1.9086]
+  "La\u00e2youne": [27.1253, -13.1625]
+  "Paris": [48.8566, 2.3522]
+  "Madrid": [40.4168, -3.7038]
+  "Bruxelles": [50.8503, 4.3517]
+  "Londres": [51.5074, -0.1278]
+  "New York": [40.7128, -74.0060]
+  "Duba\u00ef": [25.2048, 55.2708]

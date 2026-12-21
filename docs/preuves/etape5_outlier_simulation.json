@@ -1,0 +1,111 @@
+{
+  "amount_outlier_detectable_missed": 0,
+  "amount_outlier_false_positive_z": {
+    "count": 433,
+    "max": 7.956,
+    "min": 3.003
+  },
+  "amount_outlier_log_amount_variant": {
+    "alerted": 138,
+    "detectable": 115,
+    "detectable_alerted": 108,
+    "fp": 27,
+    "note": "comparison only: the engine computes z on the amount in MAD (data model)",
+    "precision": 0.8043478260869565,
+    "recall_detectable": 0.9391304347826087,
+    "recall_raw": 0.8222222222222222
+  },
+  "amount_outlier_not_detectable": {
+    "history_lt_min": 14,
+    "profile_polluted": 6
+  },
+  "card_key": "pan_token with a fixed simulation salt, in memory only (no PAN written)",
+  "cards": 300,
+  "clock": "simulated (no waiting), start 2026-12-17T00:00:00Z, one event every 1/rate s",
+  "engine": {
+    "duplicates_ignored": 89,
+    "geo_unknown_city": 0,
+    "processed": 21065
+  },
+  "events": {
+    "generated": 21600,
+    "rejected_like_silver": 446,
+    "valid_unique": 21065,
+    "valid_with_duplicates": 21154
+  },
+  "geo_update_position_on_alert": {
+    "configured": true,
+    "update_position_on_alert=false": {
+      "alerted": 1305,
+      "detectable": 128,
+      "detectable_alerted": 123,
+      "fp": 1171
+    },
+    "update_position_on_alert=true": {
+      "alerted": 128,
+      "detectable": 128,
+      "detectable_alerted": 128,
+      "fp": 0
+    }
+  },
+  "parameters": {
+    "anomaly_rate": 0.03,
+    "duration_s": 21600,
+    "fraud_rate": 0.02,
+    "pool_size": 300,
+    "rate": 1.0,
+    "seed": 20261220
+  },
+  "rules": {
+    "AMOUNT_OUTLIER": {
+      "alerted": 556,
+      "detectable": 115,
+      "detectable_alerted": 115,
+      "fn": 14,
+      "fp": 433,
+      "labelled": 135,
+      "precision": 0.22122302158273383,
+      "precision_right_type": 0.21762589928057555,
+      "recall_detectable": 1.0,
+      "recall_raw": 0.8962962962962963,
+      "rule": "AMOUNT_OUTLIER",
+      "tp": 123,
+      "tp_right_type": 121
+    },
+    "GEO_IMPOSSIBLE": {
+      "alerted": 128,
+      "detectable": 128,
+      "detectable_alerted": 128,
+      "fn": 0,
+      "fp": 0,
+      "labelled": 128,
+      "precision": 1.0,
+      "precision_right_type": 1.0,
+      "recall_detectable": 1.0,
+      "recall_raw": 1.0,
+      "rule": "GEO_IMPOSSIBLE",
+      "tp": 128,
+      "tp_right_type": 128
+    },
+    "VELOCITY": {
+      "alerted": 90,
+      "detectable": 90,
+      "detectable_alerted": 90,
+      "fn": 53,
+      "fp": 0,
+      "labelled": 143,
+      "precision": 1.0,
+      "precision_right_type": 1.0,
+      "recall_detectable": 1.0,
+      "recall_raw": 0.6293706293706294,
+      "rule": "VELOCITY",
+      "tp": 90,
+      "tp_right_type": 90
+    }
+  },
+  "unique_tx_per_card": {
+    "max": 92,
+    "min": 4,
+    "p50": 79
+  }
+}

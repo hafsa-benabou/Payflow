@@ -1,0 +1,770 @@
+{
+  "amount_outlier": {
+    "cards_with_more_than_min_history": 0,
+    "evaluable": false,
+    "labelled": 413,
+    "max_transactions_per_card": 9,
+    "min_history": 10,
+    "not_detectable_reasons": {
+      "history_lt_min": 413
+    },
+    "simulation": {
+      "amount_outlier": {
+        "alerted": 556,
+        "detectable": 115,
+        "detectable_alerted": 115,
+        "fp": 433,
+        "precision": 0.22122302158273383,
+        "recall_detectable": 1.0,
+        "recall_raw": 0.8962962962962963
+      },
+      "log_amount_variant": {
+        "alerted": 138,
+        "detectable_alerted": 108,
+        "fp": 27,
+        "precision": 0.8043478260869565,
+        "recall_detectable": 0.9391304347826087
+      },
+      "proof": "docs/preuves/etape5_outlier_simulation.json"
+    }
+  },
+  "checks": [
+    {
+      "name": "a_parity",
+      "ok": true,
+      "sample": [],
+      "summary": "589 streaming vs 589 offline: 0 extra, 0 missing, 0 different"
+    },
+    {
+      "name": "b_in_silver",
+      "ok": true,
+      "sample": [],
+      "summary": "589/589 alerts on a Silver row"
+    },
+    {
+      "name": "c_recall",
+      "ok": true,
+      "sample": [],
+      "summary": "recall on detectable: VELOCITY 155/155, AMOUNT_OUTLIER non evaluable (0 detectable), GEO_IMPOSSIBLE 414/414"
+    },
+    {
+      "name": "d_no_pan",
+      "ok": true,
+      "sample": [],
+      "summary": "0 problem(s) in 4123 text values"
+    },
+    {
+      "name": "e1_unique_ids",
+      "ok": true,
+      "sample": [],
+      "summary": "0 duplicate copy(ies) of an alert_id"
+    },
+    {
+      "name": "e2_job_total",
+      "ok": true,
+      "sample": [],
+      "summary": "589 alerts in the file, 589 in the job summary"
+    }
+  ],
+  "conservation": {
+    "bronze": 67094,
+    "duplicates": 292,
+    "holds": true,
+    "lines": [
+      "67094 = 19 + 1453 + 65622",
+      "65622 = 65330 + 292"
+    ],
+    "meaning": [
+      "messages = poison + rejected by the Silver rules + valid",
+      "valid = unique transactions processed + duplicates ignored"
+    ],
+    "offline_processed_equals_silver": true,
+    "poison": 19,
+    "rejected": 1453,
+    "silver": 65330
+  },
+  "context": {
+    "alerts_file": "data/fraud/alerts_replay-20261220T221417Z.jsonl",
+    "alerts_sha256": "05cb23c8218fa9c7d30fec8de7f406a96803172e8d7469136afac7c2de5c16da",
+    "command": ".\\pf.ps1 fraud-eval -RunId replay-20261220T221417Z -ExpectedAlerts 589",
+    "dump_meta": {
+      "alerts_of_another_run": {},
+      "alerts_of_the_run": 589,
+      "decode_errors": {
+        "avro": 0,
+        "framing": 0,
+        "unknown_schema_id": 0
+      },
+      "duplicate_alert_ids": 0,
+      "extracted_at": "2026-12-20T22:43:16.980292+00:00",
+      "file_sha256": "05cb23c8218fa9c7d30fec8de7f406a96803172e8d7469136afac7c2de5c16da",
+      "key_not_card_token": 0,
+      "messages_expected": 589,
+      "messages_read": 589,
+      "run_id": "replay-20261220T221417Z",
+      "schema_ids": {
+        "3": 589
+      },
+      "snapshot_offsets": {
+        "0": {
+          "end": 181,
+          "start": 0
+        },
+        "1": {
+          "end": 191,
+          "start": 0
+        },
+        "2": {
+          "end": 217,
+          "start": 0
+        }
+      },
+      "timestamps": "integer microseconds since the epoch (Avro long, logical type not applied)",
+      "topic": "fraud-alerts"
+    },
+    "duration_s": 2.0,
+    "generated_at": "2026-12-20T22:46:21.465509+00:00",
+    "peak_rss_mib": 429
+  },
+  "lake_versions": {
+    "bronze.transactions": 7,
+    "quarantine.transactions_duplicates": 1,
+    "quarantine.transactions_rejected": 1,
+    "silver.transactions": 1
+  },
+  "metrics": {
+    "overall": {
+      "alerted": 589,
+      "alerts": 589,
+      "detectable": 569,
+      "detectable_alerted": 569,
+      "fn": 676,
+      "fp": 20,
+      "labelled": 1245,
+      "precision": 0.966044142614601,
+      "precision_right_type": 0.966044142614601,
+      "recall_detectable": 1.0,
+      "recall_raw": 0.4570281124497992,
+      "tp": 569
+    },
+    "per_rule": {
+      "AMOUNT_OUTLIER": {
+        "alerted": 0,
+        "detectable": 0,
+        "detectable_alerted": 0,
+        "evaluable": false,
+        "fn": 413,
+        "fp": 0,
+        "labelled": 413,
+        "precision": null,
+        "precision_right_type": null,
+        "recall_detectable": null,
+        "recall_raw": 0.0,
+        "rule": "AMOUNT_OUTLIER",
+        "tp": 0,
+        "tp_right_type": 0
+      },
+      "GEO_IMPOSSIBLE": {
+        "alerted": 433,
+        "detectable": 414,
+        "detectable_alerted": 414,
+        "evaluable": true,
+        "fn": 0,
+        "fp": 19,
+        "labelled": 414,
+        "precision": 0.9561200923787528,
+        "precision_right_type": 0.9561200923787528,
+        "recall_detectable": 1.0,
+        "recall_raw": 1.0,
+        "rule": "GEO_IMPOSSIBLE",
+        "tp": 414,
+        "tp_right_type": 414
+      },
+      "VELOCITY": {
+        "alerted": 156,
+        "detectable": 155,
+        "detectable_alerted": 155,
+        "evaluable": true,
+        "fn": 263,
+        "fp": 1,
+        "labelled": 418,
+        "precision": 0.9935897435897436,
+        "precision_right_type": 0.9935897435897436,
+        "recall_detectable": 1.0,
+        "recall_raw": 0.3708133971291866,
+        "rule": "VELOCITY",
+        "tp": 155,
+        "tp_right_type": 155
+      }
+    }
+  },
+  "offline_replay": {
+    "alerts": 589,
+    "by_rule": {
+      "AMOUNT_OUTLIER": 0,
+      "GEO_IMPOSSIBLE": 433,
+      "VELOCITY": 156
+    },
+    "cards": 60297,
+    "configuration": {
+      "engine_version": "1.0.0",
+      "geo_update_position_on_alert": true
+    },
+    "duplicates_ignored": 0,
+    "geo_unknown_city": 0,
+    "processed": 65330,
+    "transactions": 65330
+  },
+  "ok": true,
+  "parity_summary": {
+    "different": 0,
+    "extra": 0,
+    "fields_compared": [
+      "alert_id",
+      "transaction_id",
+      "card_token",
+      "customer_id",
+      "rule",
+      "metric_value",
+      "threshold",
+      "event_time",
+      "source_kafka_timestamp",
+      "source_partition",
+      "source_offset"
+    ],
+    "fields_excluded": [
+      "run_id",
+      "detected_at",
+      "engine_version"
+    ],
+    "identical": 589,
+    "missing": 0,
+    "offline": 589,
+    "ok": true,
+    "streaming_lines": 589,
+    "streaming_unique": 589
+  },
+  "producer_runs": [
+    {
+      "end": "2026-12-17T15:41:03.216Z",
+      "messages": 33450,
+      "run": 0,
+      "start": "2026-12-17T15:36:33.017Z"
+    },
+    {
+      "end": "2026-12-17T15:46:21.910Z",
+      "messages": 33143,
+      "run": 1,
+      "start": "2026-12-17T15:45:03.473Z"
+    },
+    {
+      "end": "2026-12-18T01:33:13.133Z",
+      "messages": 501,
+      "run": 2,
+      "start": "2026-12-18T01:33:03.182Z"
+    }
+  ],
+  "result": "OK",
+  "run_id": "replay-20261220T221417Z",
+  "streaming": {
+    "by_rule": {
+      "AMOUNT_OUTLIER": 0,
+      "GEO_IMPOSSIBLE": 433,
+      "VELOCITY": 156
+    },
+    "engine_versions": [
+      "1.0.0"
+    ],
+    "lines": 589,
+    "unique_alerts": 589
+  },
+  "unexpected_alerts": [
+    {
+      "card_token_prefix": "d18e50b78ed4",
+      "cause": "after_a_fraud",
+      "channel": "ATM",
+      "city": "Oujda",
+      "context": {
+        "delta_s": 131.1,
+        "distance_km": 5536.4,
+        "from_city": "Duba\u00ef",
+        "position_kafka_timestamp": "2026-12-17T15:38:25.427Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Oujda"
+      },
+      "kafka_timestamp": "2026-12-17T15:40:36.554Z",
+      "label": null,
+      "metric_value": 151995.27227359492,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 0,
+      "transaction_id": "c64cdd8f-1294-4db9-912a-f5e1ac4e0977"
+    },
+    {
+      "card_token_prefix": "d98f723b1073",
+      "cause": "after_a_fraud",
+      "channel": "POS",
+      "city": "New York",
+      "context": {
+        "delta_s": 68.5,
+        "distance_km": 5570.2,
+        "from_city": "Londres",
+        "position_kafka_timestamp": "2026-12-17T15:39:37.680Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "New York"
+      },
+      "kafka_timestamp": "2026-12-17T15:40:46.186Z",
+      "label": null,
+      "metric_value": 292711.69146301324,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 0,
+      "transaction_id": "f4afe226-7b89-4ba6-ba2b-7120b18d224f"
+    },
+    {
+      "card_token_prefix": "e4468f637c9b",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Casablanca",
+      "context": {
+        "delta_s": 251.2,
+        "distance_km": 5800.6,
+        "from_city": "New York",
+        "position_kafka_timestamp": "2026-12-17T15:41:00.896Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Casablanca"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:12.133Z",
+      "label": null,
+      "metric_value": 83117.39771992604,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "637c6298-3186-418c-933b-7aa9e7f2c8b2"
+    },
+    {
+      "card_token_prefix": "ac1a4c36a7da",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "F\u00e8s",
+      "context": {
+        "delta_s": 257.0,
+        "distance_km": 2019.3,
+        "from_city": "Bruxelles",
+        "position_kafka_timestamp": "2026-12-17T15:40:56.488Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "F\u00e8s"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:13.494Z",
+      "label": null,
+      "metric_value": 28285.099157631877,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "d40a871c-b63e-49d8-8202-ebbcd0a98bda"
+    },
+    {
+      "card_token_prefix": "48f393af64f9",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "F\u00e8s",
+      "context": {
+        "delta_s": 261.0,
+        "distance_km": 1758.3,
+        "from_city": "Paris",
+        "position_kafka_timestamp": "2026-12-17T15:41:01.489Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "F\u00e8s"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:22.461Z",
+      "label": null,
+      "metric_value": 24254.675184175252,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "40fe08a1-0169-4d34-a29c-87acada2cb12"
+    },
+    {
+      "card_token_prefix": "6dce456ae2bd",
+      "cause": "inter_run_artifact",
+      "channel": "ATM",
+      "city": "Casablanca",
+      "context": {
+        "delta_s": 319.0,
+        "distance_km": 1888.2,
+        "from_city": "Paris",
+        "position_kafka_timestamp": "2026-12-17T15:40:36.512Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Casablanca"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:55.499Z",
+      "label": null,
+      "metric_value": 21309.821528994038,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "b915b62b-7b2a-4fb8-bdb6-6cdac07eaff9"
+    },
+    {
+      "card_token_prefix": "bc0e1cf1c54c",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "F\u00e8s",
+      "context": {
+        "delta_s": 319.0,
+        "distance_km": 5827.3,
+        "from_city": "Duba\u00ef",
+        "position_kafka_timestamp": "2026-12-17T15:40:37.586Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "F\u00e8s"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:56.608Z",
+      "label": null,
+      "metric_value": 65758.1269232533,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "122798a1-49ce-43a0-81dd-5cb0a19be536"
+    },
+    {
+      "card_token_prefix": "c23ba6967197",
+      "cause": "inter_run_artifact",
+      "channel": "ATM",
+      "city": "Oujda",
+      "context": {
+        "delta_s": 314.3,
+        "distance_km": 6199.5,
+        "from_city": "New York",
+        "position_kafka_timestamp": "2026-12-17T15:40:43.947Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Oujda"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:58.227Z",
+      "label": null,
+      "metric_value": 71013.70199943552,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "8b79351d-86c3-49d2-80e7-6d3fbef60169"
+    },
+    {
+      "card_token_prefix": "d9b7ed613abc",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Oujda",
+      "context": {
+        "delta_s": 305.1,
+        "distance_km": 6199.5,
+        "from_city": "New York",
+        "position_kafka_timestamp": "2026-12-17T15:40:53.601Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Oujda"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:58.669Z",
+      "label": null,
+      "metric_value": 73157.8307346292,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "a4fffc7f-b3b0-40f8-9b6e-528a9c108437"
+    },
+    {
+      "card_token_prefix": "bf5acd37162d",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Marrakech",
+      "context": {
+        "delta_s": 300.9,
+        "distance_km": 2102.2,
+        "from_city": "Paris",
+        "position_kafka_timestamp": "2026-12-17T15:40:58.690Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Marrakech"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:59.581Z",
+      "label": null,
+      "metric_value": 25152.198570199747,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "6fbfa8dd-9b95-40d1-967b-188c067aad9c"
+    },
+    {
+      "card_token_prefix": "f9ca94e3ab4c",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "New York",
+      "context": {
+        "delta_s": 311.3,
+        "distance_km": 5768.0,
+        "from_city": "Madrid",
+        "position_kafka_timestamp": "2026-12-17T15:40:48.335Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "New York"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:59.666Z",
+      "label": null,
+      "metric_value": 66696.90850751613,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "0ca2117b-4a87-432e-847e-4d59a08d6e3e"
+    },
+    {
+      "card_token_prefix": "ba944c95792f",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Agadir",
+      "context": {
+        "delta_s": 311.8,
+        "distance_km": 6320.1,
+        "from_city": "Duba\u00ef",
+        "position_kafka_timestamp": "2026-12-17T15:40:47.967Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Agadir"
+      },
+      "kafka_timestamp": "2026-12-17T15:45:59.756Z",
+      "label": null,
+      "metric_value": 72973.37276617777,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "8d06666f-adfa-42d7-8b27-d1ad27277b9f"
+    },
+    {
+      "card_token_prefix": "4f761ece1092",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Oujda",
+      "context": {
+        "delta_s": 305.4,
+        "distance_km": 1876.4,
+        "from_city": "Londres",
+        "position_kafka_timestamp": "2026-12-17T15:40:54.744Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Oujda"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:00.142Z",
+      "label": null,
+      "metric_value": 22118.723165301755,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "3e5a7fc6-7147-4665-8a7d-213e57965124"
+    },
+    {
+      "card_token_prefix": "f2c83dfcc8dd",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Tanger",
+      "context": {
+        "delta_s": 306.1,
+        "distance_km": 1865.4,
+        "from_city": "Bruxelles",
+        "position_kafka_timestamp": "2026-12-17T15:41:01.434Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Tanger"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:07.532Z",
+      "label": null,
+      "metric_value": 21938.95823818735,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "582ed206-768d-44b5-954e-0bbdd02b860d"
+    },
+    {
+      "card_token_prefix": "04fa9a153dca",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Rabat",
+      "context": {
+        "delta_s": 331.4,
+        "distance_km": 1815.8,
+        "from_city": "Paris",
+        "position_kafka_timestamp": "2026-12-17T15:40:37.375Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Rabat"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:08.738Z",
+      "label": null,
+      "metric_value": 19727.193966150364,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "e2677a9d-603c-4982-829a-8624257b71dd"
+    },
+    {
+      "card_token_prefix": "68065275aeeb",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Bruxelles",
+      "context": {
+        "delta_s": 309.0,
+        "distance_km": 2547.9,
+        "from_city": "Agadir",
+        "position_kafka_timestamp": "2026-12-17T15:41:02.838Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Bruxelles"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:11.792Z",
+      "label": null,
+      "metric_value": 29689.09127494312,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "e797beb0-aca9-4720-915f-ac0c475724fd"
+    },
+    {
+      "card_token_prefix": "3aac936c41d1",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Madrid",
+      "context": {
+        "delta_s": 328.0,
+        "distance_km": 1714.7,
+        "from_city": "La\u00e2youne",
+        "position_kafka_timestamp": "2026-12-17T15:40:50.678Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Madrid"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:18.684Z",
+      "label": null,
+      "metric_value": 18819.415825608346,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "6e9f8f91-ed8b-435f-83c0-5efb12a00566"
+    },
+    {
+      "card_token_prefix": "491da71ce8fb",
+      "cause": "inter_run_artifact",
+      "channel": "ATM",
+      "city": "Paris",
+      "context": {
+        "delta_s": 478.5,
+        "distance_km": 5837.2,
+        "from_city": "New York",
+        "position_kafka_timestamp": "2026-12-17T15:38:20.726Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Paris"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:19.208Z",
+      "label": null,
+      "metric_value": 43918.28986683488,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "dbbb8c50-cd88-486f-b035-9703ed41d69b"
+    },
+    {
+      "card_token_prefix": "b038f159f761",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Bruxelles",
+      "context": {
+        "delta_s": 324.0,
+        "distance_km": 2547.9,
+        "from_city": "Agadir",
+        "position_kafka_timestamp": "2026-12-17T15:40:56.338Z",
+        "position_label": "GEO_IMPOSSIBLE",
+        "position_run": 0,
+        "to_city": "Bruxelles"
+      },
+      "kafka_timestamp": "2026-12-17T15:46:20.296Z",
+      "label": null,
+      "metric_value": 28313.876730950666,
+      "rule": "GEO_IMPOSSIBLE",
+      "run": 1,
+      "transaction_id": "20c49756-c24e-47a0-9881-df2b7e78744a"
+    },
+    {
+      "card_token_prefix": "b75fe3e8c0ab",
+      "cause": "inter_run_artifact",
+      "channel": "POS",
+      "city": "Paris",
+      "context": {
+        "labels_in_window": {
+          "None": 1,
+          "VELOCITY": 5
+        },
+        "runs_in_window": [
+          0,
+          1
+        ],
+        "transactions_in_window": 6
+      },
+      "kafka_timestamp": "2026-12-17T15:45:16.305Z",
+      "label": null,
+      "metric_value": 6.0,
+      "rule": "VELOCITY",
+      "run": 1,
+      "transaction_id": "f942e262-6595-4477-b324-c4033a2c9380"
+    }
+  ],
+  "unexpected_summary": {
+    "AMOUNT_OUTLIER": {},
+    "GEO_IMPOSSIBLE": {
+      "after_a_fraud": 2,
+      "inter_run_artifact": 17
+    },
+    "VELOCITY": {
+      "inter_run_artifact": 1
+    }
+  },
+  "velocity": {
+    "per_episode": {
+      "alerted_but_not_detectable": 0,
+      "definition": "VELOCITY-labelled transactions of one card, canonical order, new episode after > 60 s of event_time",
+      "detectable": 58,
+      "detected": 58,
+      "episodes": 74,
+      "not_detectable": {
+        "by_run": {
+          "0": 16
+        },
+        "count": 16,
+        "seconds_before_end_of_run": [
+          0.2,
+          0.8,
+          0.9,
+          1.6,
+          2.0,
+          2.1,
+          2.5,
+          3.0,
+          3.0,
+          3.1,
+          3.2,
+          3.3,
+          3.5,
+          4.3,
+          4.4,
+          4.5
+        ],
+        "sizes": {
+          "1": 5,
+          "2": 3,
+          "3": 6,
+          "4": 2
+        }
+      },
+      "recall_detectable": 1.0,
+      "size_distribution": {
+        "1": 5,
+        "2": 3,
+        "3": 6,
+        "4": 2,
+        "5": 10,
+        "6": 21,
+        "7": 11,
+        "8": 16
+      }
+    },
+    "per_transaction": {
+      "detectable": 155,
+      "detectable_alerted": 155,
+      "labelled": 418
+    }
+  }
+}

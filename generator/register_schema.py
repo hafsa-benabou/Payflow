@@ -1,11 +1,17 @@
-"""Schema Registry tool for the subject "transactions-value" (TopicNameStrategy).
+"""Schema Registry tool for one subject (TopicNameStrategy: "<topic>-value").
+
+The subject is "transactions-value" by default (step 2); --subject selects another
+one, e.g. "fraud-alerts-value" for the alerts of the fraud engine (step 5).
 
 Examples (PowerShell, repository root):
   .\\.venv\\Scripts\\python -m generator.register_schema --set-compatibility --schema schemas/transaction_v1.avsc
   .\\.venv\\Scripts\\python -m generator.register_schema --schema schemas/examples/transaction_v2_incompatible.avsc --check-only
   .\\.venv\\Scripts\\python -m generator.register_schema --schema schemas/transaction_v2.avsc
+  .\\.venv\\Scripts\\python -m generator.register_schema --subject fraud-alerts-value --set-compatibility --schema schemas/fraud_alert_v1.avsc
 
---set-compatibility  sets the compatibility level of the subject (BACKWARD by default)
+--subject NAME       subject to work on (default: transactions-value)
+--set-compatibility  sets the compatibility level of the subject (BACKWARD by default);
+                     allowed before the first version of a new subject
 --schema FILE        tests FILE against the latest registered version, prints OK or KO,
                      and registers it only if it is compatible
 --check-only         with --schema: compatibility test only, nothing is registered

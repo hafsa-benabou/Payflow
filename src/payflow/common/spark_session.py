@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Mapping
 
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
@@ -40,12 +40,20 @@ def require_salt() -> str:
     return salt
 
 
-def create_spark(app_name: str, *, check_salt: bool = True) -> tuple[SparkSession, str | None]:
-    """Create (or reuse) the Spark session; check the salt first, before any work."""
+def create_spark(app_name: str, *, check_salt: bool = True,
+                 conf: Mapping[str, str] | None = None) -> tuple[SparkSession, str | None]:
+    """Create (or reuse) the Spark session; check the salt first, before any work.
+
+    conf: settings of THIS job only, on top of spark-defaults.conf (e.g. the fraud
+    stream's shuffle partitions); None (default) = spark-defaults.conf alone.
+    """
     salt = require_salt() if check_salt else None
     from pyspark.sql import SparkSession
 
-    spark = SparkSession.builder.appName(app_name).getOrCreate()
+    builder = SparkSession.builder.appName(app_name)
+    for key, value in (conf or {}).items():
+        builder = builder.config(key, value)
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     return spark, salt
 

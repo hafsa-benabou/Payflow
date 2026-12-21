@@ -1,0 +1,22 @@
+# PayFlow - Python packages of the Spark image (direct dependencies, pinned).
+# Every transitive version is frozen in constraints-spark.txt, generated IN the
+# target image (Linux, Python 3.10.12) by .\pf.ps1 spark-constraints.
+# delta-spark==3.3.3 is installed separately with --no-deps (Dockerfile): the image
+# already has PySpark 3.5.10 in /opt/spark/python, a second pyspark must not come in.
+
+# Tests in the container (step 3) and the YAML rule files (steps 3 to 5).
+pytest==9.2.0
+PyYAML==6.0.5
+
+# Step 5: applyInPandasWithState exchanges Arrow batches with pandas DataFrames.
+# PySpark 3.5.10 needs pandas >= 1.0.5 and pyarrow >= 4.0.0 (pyspark/sql/pandas/utils.py).
+# pandas 2.2.3: last 2.2 patch, wheel for CPython 3.10 / manylinux.
+pandas==2.2.3
+# pyarrow 17.0.0: within the range validated for this project (>= 11, < 18).
+pyarrow==17.0.0
+# numpy 1.26.4: last 1.x. Cautious choice: Spark 3.5 predates NumPy 2 support.
+numpy==1.26.4
+# python-dateutil (dependency of pandas, pinned here on purpose): left free, pip picks
+# 3.0.0, a major version released after pandas 2.2.3. 2.9.0.post0 is a 2.x version
+# compatible with pandas 2.2.3 (which requires >= 2.8.2): no dependency on an untested major.
+python-dateutil==2.9.0.post0

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable
 
 from payflow.common.pii import confluent_magic_col, confluent_payload_col, confluent_schema_id_col
 from payflow.common.schema_registry import SchemaRegistry
@@ -38,12 +38,19 @@ class DecodeInfo:
     unknown_ids: list[int] = field(default_factory=list)
 
 
-def decode_kafka_values(df: DataFrame, registry: SchemaRegistry, reader_schema: str) -> tuple[DataFrame, DecodeInfo]:
+def decode_kafka_values(df: DataFrame, registry: SchemaRegistry, reader_schema: str,
+                        schema_ids: Iterable[int] | None = None) -> tuple[DataFrame, DecodeInfo]:
     """Add the columns schema_id, data (struct of the reader schema) and decode_error.
 
-    Runs one small action (distinct schema ids of the input) to know which writer
-    schemas to fetch. The returned DataFrame still carries the raw columns (value,
-    payload): the caller must drop them before writing anything.
+    schema_ids None (default): runs one small action (distinct schema ids of the
+    input) to know which writer schemas to fetch. A batch DataFrame only (Bronze
+    decodes inside foreachBatch).
+    schema_ids given ("pre-loaded", e.g. the ids of every version of the subject,
+    read at start-up): no action at all, so the input may be a STREAMING DataFrame;
+    a message whose id is not among them, or that the registry does not know, is
+    UNKNOWN_SCHEMA_ID.
+    The returned DataFrame still carries the raw columns (value, payload): the
+    caller must drop them before writing anything.
     """
     from pyspark.sql import functions as F
     from pyspark.sql.avro.functions import from_avro
@@ -57,11 +64,15 @@ def decode_kafka_values(df: DataFrame, registry: SchemaRegistry, reader_schema: 
     )
     well_framed = value.isNotNull() & (F.length(value) >= 5) & (F.col("magic") == MAGIC_HEX)
 
-    ids = sorted(
-        row[0]
-        for row in framed.where(well_framed & F.col("header_schema_id").isNotNull())
-        .select("header_schema_id").distinct().collect()
-    )
+    preloaded = schema_ids is not None
+    if preloaded:
+        ids = sorted({int(schema_id) for schema_id in schema_ids})
+    else:
+        ids = sorted(
+            row[0]
+            for row in framed.where(well_framed & F.col("header_schema_id").isNotNull())
+            .select("header_schema_id").distinct().collect()
+        )
     info = DecodeInfo()
     options = {"mode": "PERMISSIVE", "avroSchema": reader_schema}
     # Typed null: from_avro of a null input is null, with the struct type of the reader schema.
@@ -79,7 +90,11 @@ def decode_kafka_values(df: DataFrame, registry: SchemaRegistry, reader_schema: 
     if branches is not None:
         decoded = branches.otherwise(decoded)
 
-    unknown = F.col("header_schema_id").isin(info.unknown_ids) if info.unknown_ids else F.lit(False)
+    if preloaded:
+        # Any id outside the known ones (the input was not read: it can hold any id).
+        unknown = ~F.col("header_schema_id").isin(info.known_ids) if info.known_ids else F.lit(True)
+    else:
+        unknown = F.col("header_schema_id").isin(info.unknown_ids) if info.unknown_ids else F.lit(False)
     data = F.col("data")
     # PERMISSIVE failure = struct with every field null (see the module docstring).
     reader_fields = [f["name"] for f in json.loads(reader_schema)["fields"]]

@@ -344,7 +344,9 @@ services:
   spark:
     build:
       context: ./docker/spark
-    image: payflow/spark:3.5.10-delta3.3.3
+    # Step 5: "-py1" = + pandas/pyarrow/numpy (applyInPandasWithState). The previous
+    # image payflow/spark:3.5.10-delta3.3.3 is kept (rollback: put its tag back here).
+    image: payflow/spark:3.5.10-delta3.3.3-py1
     container_name: payflow-spark
     profiles: ["spark"]
     networks: [payflow-net]
@@ -374,6 +376,12 @@ services:
       - ./config:/opt/payflow/config:ro
       - ./tests:/opt/payflow/tests:ro
       - ./docs/preuves:/opt/payflow/docs/preuves
+      # Step 5: Avro contracts, read by the Spark tests (the jobs read the registry).
+      - ./schemas:/opt/payflow/schemas:ro
+      # Step 5: checkpoints of the fraud stream (Kafka offsets + state store of the
+      # cards), on a LOCAL named volume, never on s3a. /checkpoints exists in the image,
+      # owned by "spark": a new empty volume takes that owner.
+      - fraud_checkpoints:/checkpoints
     deploy:
       resources:
         limits:
@@ -415,6 +423,7 @@ services:
       PAYFLOW_CONFIG_DIR: /opt/payflow/config
       PAYFLOW_PROOFS_DIR: /opt/payflow/docs/preuves
       PAYFLOW_REPORTS_DIR: /opt/payflow/reports/quality
+      PAYFLOW_FRAUD_DATA_DIR: /opt/payflow/data/fraud
       GX_ANALYTICS_ENABLED: "false"
     volumes:
       - ./src:/opt/payflow/src:ro
@@ -422,6 +431,9 @@ services:
       - ./tests:/opt/payflow/tests:ro
       - ./docs/preuves:/opt/payflow/docs/preuves
       - ./reports/quality:/opt/payflow/reports/quality
+      # Étape 5 : alertes d'un run extraites de Kafka par fraud-dump (hôte), lues par
+      # fraud-eval. Lecture seule : l'évaluation ne peut pas modifier ce qu'elle juge.
+      - ./data/fraud:/opt/payflow/data/fraud:ro
     # Hard cap: the quality jobs aim at < 600 MB; 768m leaves a margin and the
     # kernel kills the job (exit 137) rather than letting it eat the 4 GB VM.
     # memswap_limit = mem_limit: no swap for this container (a swapping job
@@ -443,9 +455,11 @@ networks:
 # -----------------------------------------------------------------------------
 # Volumes nommés : les données survivent à "docker compose down".
 # Seul "down -v" (.\pf.ps1 clean, avec confirmation) les supprime.
-# Noms réels : payflow_kafka_data, payflow_minio_data, payflow_postgres_data.
+# Noms réels : payflow_kafka_data, payflow_minio_data, payflow_postgres_data,
+# payflow_fraud_checkpoints (étape 5 : checkpoints du moteur de fraude).
 # -----------------------------------------------------------------------------
 volumes:
   kafka_data:
   minio_data:
   postgres_data:
+  fraud_checkpoints:
