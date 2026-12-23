@@ -24,7 +24,7 @@ flowchart LR
     K --> S[Spark Structured Streaming<br/>masquage PAN]
     S --> B[(Bronze)] --> SI[(Silver)] --> GO[(Gold)]
     B -. Great Expectations .-> Q[(Quarantaine)]
-    SI --> F[Moteur de fraude] -->|fraud-alerts| K
+    K -->|transactions| F[Moteur de fraude<br/>état par carte] -->|fraud-alerts| K
     GO --> PG[(PostgreSQL + dbt)]
     F --> PG
     R[Fichier de règlement] --> A[Airflow<br/>rapprochement quotidien] --> PG
@@ -46,7 +46,7 @@ flowchart LR
 | 2 | Générateur de transactions + ingestion Kafka/Avro | ✅ |
 | 3 | Spark Structured Streaming → Delta Bronze/Silver/Gold, masquage PAN | ✅ |
 | 4 | Great Expectations, quarantaine, pytest | ✅ |
-| 5 | Moteur de fraude en streaming | ⏳ |
+| 5 | Moteur de fraude en streaming | ⏳ rejeu évalué, démo live à venir |
 | 6 | PostgreSQL + dbt + dashboard | ⏳ |
 | 7 | Airflow + rapprochement quotidien | ⏳ |
 | 8 | CI GitHub Actions, Prometheus/Grafana, résultats mesurés | ⏳ |
@@ -240,3 +240,48 @@ Preuves : `docs/preuves/etape4_conservation.json`, `etape4_gx_summary.json`,
 `etape4_rejection_rates.md` et `etape4_verify_no_pan.txt`. Les résultats GX complets vont dans
 `reports/quality/`, non versionné. Détails, schémas, expectations et sévérités :
 [docs/etape-4-qualite.md](docs/etape-4-qualite.md).
+
+## Étape 5 — Moteur de fraude
+
+Une requête Spark Structured Streaming lit le topic `transactions` et ne garde que les
+transactions valides au sens de Silver. Elle applique trois règles **par carte**, puis publie
+les alertes en Avro dans `fraud-alerts` (sujet `fraud-alerts-value`) :
+- `VELOCITY` : au moins 5 transactions en 10 min ;
+- `AMOUNT_OUTLIER` : z > 3 sur le montant en MAD, avec au moins 10 transactions d'historique ;
+- `GEO_IMPOSSIBLE` : plus de 500 km/h entre deux paiements physiques.
+
+Les règles sont des fonctions Python pures (`src/payflow/fraud/rules.py`). Spark les appelle
+dans `applyInPandasWithState`, et l'évaluation les rejoue hors ligne : il n'y a qu'une seule
+logique. Les seuils sont dans `config/fraud_rules.yaml`. Aucune alerte ne contient de PAN : la
+carte est identifiée par son jeton salé.
+
+Rejeu complet du topic (`replay-20261220T221417Z`) :
+
+| Mesure | Résultat |
+|---|---|
+| Messages | 67 094 en 7 micro-lots : 19 poison, 1 453 rejetés, 65 330 traités, 292 doublons ignorés |
+| Alertes | 589 : `VELOCITY` 156, `AMOUNT_OUTLIER` 0, `GEO_IMPOSSIBLE` 433 |
+| Parité streaming / rejeu hors ligne | 589/589 alertes identiques |
+| Rappel sur les fraudes détectables | `VELOCITY` 155/155, `GEO_IMPOSSIBLE` 414/414. `AMOUNT_OUTLIER` est non évaluable sur le lac : aucune carte n'a 10 transactions |
+| Précision globale | 96,6 %. Les 20 alertes hors type viennent des relances du producteur |
+| Mémoire | Conteneur Spark : 1 020 Mio au pic (limite 1,5 Gio). État : 60 297 cartes, 24,6 Mo |
+| `AMOUNT_OUTLIER` en simulation | Rappel 115/115, précision 22,1 % |
+
+```powershell
+.\pf.ps1 fraud-schema                                  # sujet fraud-alerts-value (BACKWARD)
+.\pf.ps1 fraud-sim                                     # simulation en mémoire (AMOUNT_OUTLIER)
+.\pf.ps1 fraud-stream                                  # rejeu de tout le topic -> fraud-alerts
+.\pf.ps1 fraud-live -Duration <s>                      # moteur en continu (nouveaux messages)
+.\pf.ps1 fraud-dump -RunId <run>                       # alertes du run -> data/fraud/ (hôte)
+.\pf.ps1 fraud-eval -RunId <run> -ExpectedAlerts <n>   # parité et contrôles : code 1 si échec
+.\pf.ps1 fraud-fault -RunId <run> -ExpectedAlerts <n>  # panne provoquée : code 1 attendu
+```
+
+`<run>` et `<n>` sont donnés par le résumé de `fraud-stream` (lignes `run` et `alerts`).
+Comme à l'étape 4, chaque commande lourde passe d'abord par le contrôle mémoire et ne démarre
+que les services utiles : Kafka et Schema Registry pour le moteur, MinIO seul pour
+l'évaluation.
+
+Preuves : `docs/preuves/etape5_fraud_metrics.md` et `.json`, `etape5_parity.json`,
+`etape5_outlier_simulation.json`, `etape5_memory.txt`. Architecture, choix, règles, chiffres,
+limites et points ouverts : [docs/etape-5-fraude.md](docs/etape-5-fraude.md).
